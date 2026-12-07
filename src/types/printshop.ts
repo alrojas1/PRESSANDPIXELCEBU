@@ -1,0 +1,131 @@
+export type ProductCategory =
+  | 'Mugs'
+  | 'Apparel'
+  | 'Textile & Caps'
+  | 'Desk & Gifts'
+  | 'Awards & Decor'
+  | 'Custom';
+
+export interface PriceTier {
+  minQty: number;
+  maxQty?: number | null;
+  unitPrice: number;
+  label?: string;
+}
+
+export interface CatalogItem {
+  id: string;
+  name: string;
+  category: ProductCategory;
+  unitLabel: string;
+  cost: number;
+  defaultQty: number;
+  manualPrice: number | null;
+  priceTiers?: PriceTier[];
+  stockQty: number;
+  lowStockThreshold: number;
+  soldCount: number;
+  isCustom?: boolean;
+}
+
+export interface CustomerDetails {
+  name: string;
+  contact: string;
+  orderDate: string;
+  dueDate: string;
+  deliveryMethod: 'Pickup (Cebu Studio)' | 'Lalamove / Maxim' | 'GrabExpress' | 'LBC / J&T Nationwide';
+  notes: string;
+}
+
+export interface PricingSettings {
+  retailMarkup: number;
+  bulkMarkup: number;
+  bulkThreshold: number;
+  bulkDiscount10?: number;
+  bulkDiscount50?: number;
+  layoutFee: number;
+  downpaymentPercent: number;
+  rushEnabled: boolean;
+  rushPercent: number;
+  includePaymentInCopy: boolean;
+}
+
+export interface ComputedLineItem {
+  item: CatalogItem;
+  qty: number;
+  isBulk: boolean;
+  isManualPrice: boolean;
+  tierLabel?: string;
+  discountApplied?: string;
+  unitPrice: number;
+  lineCost: number;
+  lineSubtotal: number;
+  lineProfit: number;
+}
+
+export interface ChartBreakdownLine {
+  id: string;
+  name: string;
+  cost: number;
+  profit: number;
+  total: number;
+}
+
+export interface QuoteTotals {
+  lines: ComputedLineItem[];
+  chartLines: ChartBreakdownLine[];
+  itemCount: number;
+  totalUnits: number;
+  itemsSubtotal: number;
+  layoutFee: number;
+  subtotalBeforeRush: number;
+  rushFeeAmount: number;
+  grandTotal: number;
+  requiredDownpayment: number;
+  balanceDue: number;
+  totalCost: number;
+  netProfit: number;
+  profitMarginPercent: number;
+}
+
+export type OrderStatus =
+  | 'Quoted (Pending DP)'
+  | '50% DP Paid — In Production'
+  | 'Ready for Pickup / Delivery'
+  | 'Fully Paid — Completed'
+  | 'Cancelled';
+
+export interface SavedOrder {
+  id: string;
+  invoiceNumber: string;
+  documentType: 'Quotation' | 'Sales Invoice';
+  customer: CustomerDetails;
+  quantities: Record<string, number>;
+  stockDeducted?: Record<string, number>;
+  catalogSnapshot: CatalogItem[];
+  pricing: PricingSettings;
+  totals: QuoteTotals;
+  dpPaidAmount: number;
+  downpaymentPaid?: number;
+  deliveryPaidAmount?: number;
+  status: OrderStatus;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ShopProfile {
+  businessName: string;
+  subBrand: string;
+  tagline: string;
+  address: string;
+  phone: string;
+  email: string;
+  accountName: string;
+  gcashNumber: string;
+  mayaNumber: string;
+  leadTimeNote: string;
+  invoicePrefix: string;
+  customLogoDataUrl: string | null;
+}
+
+export type ActiveTab = 'calculator' | 'invoice' | 'orders' | 'inventory' | 'settings';

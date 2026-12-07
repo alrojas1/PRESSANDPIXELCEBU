@@ -1,0 +1,6 @@
+{
+  "name": "Press & Pixel Cebu",
+  "description": "Print shop quote calculator, itemized invoice generator, and order tracker for Press & Pixel Cebu.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

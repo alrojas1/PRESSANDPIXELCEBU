@@ -1,0 +1,4097 @@
+content://media/external/file/1000040884
+2:09 PM
+It looks like you shared a local Android file link (content://media/external/file/1000040884), which I cannot view or access directly.
+Please upload the image or file directly using the attachment/plus button in the chat, or paste the text you would like me to look at, and let me know what you'd like me to do with it!
+Once you upload the file or paste its contents, let me know what you need help with (e.g., creating a mug mockup, writing a Facebook post, calculating numbers, or editing the design) so I can jump right in.
+Try without personalization
+File unavailable
+File is not available
+2:11 PM
+I see you're looking at your Sublimation Pricing & Order Quote Calculator!
+Since you didn't include a specific question with the page, here is a quick summary of the active quote currently loaded on your screen:
+• Total Order: 21 units across 3 items (10 Yasen White Mugs, 10 Kanvas Dri-Fit White shirts, and 1 Crystal Plaque TY-1).
+• Customer Quote: ₱2,765.00 (with ₱0 layout fee).
+• Production Cost: ₱1,567.50 (blanks + consumables).
+• Net Profit: ₱1,197.50 (43.3% gross margin).
+(Note: I also spotted a small UI bug on the page—the "Production Cost vs. Net Profit by Active Line" chart says "No active quote items or fees" even though you have 3 active items selected.)
+How can I help you with this calculator? Let me know if you want to:
+• Fix the broken chart or edit the calculator's code/features
+• Generate a formal customer quote/invoice message from these numbers
+• Adjust your pricing, markups, or blank costs (e.g., for Cebu suppliers or BPO hoodies)
+Try without personalization
+Fix the broken chart or edit the calculator's code/features
+2:11 PM
+Since I can only see the rendered text of the webpage and not the underlying HTML/JavaScript code, please paste the calculator's source code here so I can rewrite it for you.
+When you share the code, let me know what specific fixes or changes you want—such as:
+• Fixing the stacked breakdown chart so it displays your active quote lines and layout fees in real time
+• Adding or updating products (like specific sublimation mug sizes, tumblers, or BPO hoodies)
+• Adding new features (like a 50% downpayment calculator, print-only pricing for customer-supplied shirts, or a one-click copyable quote summary)
+Please paste your calculator's code (HTML/JS/CSS) and let me know which chart fixes or new features you want included so I can rebuild the updated version for you.
+Try without personalization
+Where can i see that
+2:14 PM
+You can get the code directly from the calculator page you have open—or from our earlier chat if I built it for you previously:
+
+1. Grab it directly from your open webpage
+
+• On Android (Chrome): Tap the address bar at the top, type view-source: right before the URL (no space), and hit Go. Select all and copy it. (If it's a local HTML file on your phone, open it using a Text Editor or Files app to view and copy the text).
+• On a Computer (Chrome/Edge): Right-click anywhere on the calculator page and select View page source (or press Ctrl + U), then press Ctrl + A to select all and Ctrl + C to copy.
+
+2. Grab it from your previous chat
+
+• If an AI assistant generated this calculator for you earlier, open that previous chat thread in your history, scroll to the message with the code block, and tap the Copy icon at the top right of the code box.
+Once you copy the code, paste it here and let me know which device you're using (Android phone or PC) if you need help opening or saving the updated version.
+Try without personalization
+Help.me.look.for it in all history i think gemini created this
+2:15 PM
+I checked your available history, and I don't have access to the full source code from your previous Gemini chats—only the user prompts from past sessions are logged, and the code isn't stored in your Gmail (though I did find your Press_and_Pixel_2026_Order_Tracker.xlsx spreadsheet).
+Because I already have the complete text, layout, products, and pricing math from the webpage you shared earlier, I can recreate the entire Sublimation Pricing & Order Quote Calculator from scratch right here—with the broken chart fixed—or help you grab the original file from your device!
+
+How to find it in your Gemini history yourself:
+
+1. Open the Gemini app (or go to ://google.com).
+2. Tap the Menu icon (☰) in the top-left corner to open your Recent chats.
+3. Look for a chat titled something like "Sublimation Pricing & Order Quote Calculator" (or use the Search icon at the top of the menu and type sublimation pricing).
+4. Open that chat, scroll to the generated code block, and tap Copy.
+(Alternatively, since you are on Android, you can open your Files app, tap Downloads or Documents, and look for the .html file you saved).
+Would you like me to rebuild the entire calculator from scratch right now with the broken chart fixed, or will you paste the original code once you find it in your Gemini chat list?
+Try without personalization
+rebuild the entire calculator from scratch right now
+2:15 PM
+I have rebuilt the Sublimation Pricing & Order Quote Calculator from scratch as a single, self-contained HTML file.
+
+What’s Fixed & Included:
+
+• Fixed Stacked Breakdown Chart: The Production Cost vs. Net Profit by Active Line chart now dynamically renders horizontal stacked bars in real time for every active item and your Custom Layout Fee—no external chart libraries required, so it works offline on your phone or PC.
+• Exact Pricing & Tier Logic: Recreated all 15 products with your exact unit costs, automatic Retail (1–9 pcs) vs. Bulk (10+ pcs) tier switching, custom markup sliders/inputs, and rounding logic.
+• Pre-loaded Sample Quote: Loads with your sample order (10 Yasen White Mugs, 10 Kanvas Dri-Fit White, 1 Crystal Plaque TY-1 = ₱2,765.00 Customer Quote / 43.3% margin), plus Reset Quote and Clear All buttons.
+• Bonus One-Click Quote Copy: Added a Copy Quote for Customer button so you can instantly paste a clean breakdown into Messenger or Viber.
+
+How to Use It:
+
+1. Tap Copy at the top right of the code box below.
+2. Paste it into your Text Editor app (or Notepad on PC) and save it as sublimation-calculator.html.
+3. Open the saved .html file in Chrome or any browser.
+html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sublimation Pricing & Order Quote Calculator</title>
+<style>
+  :root {
+    --bg: #f4f6f9;
+    --card: #ffffff;
+    --text: #1e293b;
+    --muted: #64748b;
+    --border: #e2e8f0;
+    --primary: #2563eb;
+    --primary-hover: #1d4ed8;
+    --cost-color: #64748b;
+    --profit-color: #10b981;
+    --profit-bg: #ecfdf5;
+    --bulk-bg: #dbeafe;
+    --bulk-text: #1e40af;
+    --retail-bg: #f1f5f9;
+    --retail-text: #475569;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.5;
+    padding: 16px;
+  }
+
+  .container {
+    max-width: 1140px;
+    margin: 0 auto;
+  }
+
+  /* Header */
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 20px;
+  }
+
+  header h1 {
+    font-size: 1.5rem;
+    font-weight: 700;
+    color: #0f172a;
+  }
+
+  header p {
+    font-size: 0.9rem;
+    color: var(--muted);
+  }
+
+  .header-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  button {
+    cursor: pointer;
+    font-family: inherit;
+    font-size: 0.85rem;
+    font-weight: 600;
+    border-radius: 8px;
+    padding: 8px 14px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--text);
+    transition: all 0.15s ease;
+  }
+
+  button:hover { background: #f8fafc; }
+
+  button.btn-primary {
+    background: var(--primary);
+    color: #fff;
+    border-color: var(--primary);
+  }
+
+  button.btn-primary:hover { background: var(--primary-hover); }
+
+  button.btn-danger {
+    color: #dc2626;
+    border-color: #fecaca;
+    background: #fef2f2;
+  }
+
+  button.btn-danger:hover { background: #fee2e2; }
+
+  /* KPI Summary Cards */
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: 14px;
+    margin-bottom: 20px;
+  }
+
+  .kpi-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.03);
+  }
+
+  .kpi-label {
+    font-size: 0.8rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+  }
+
+  .kpi-value {
+    font-size: 1.65rem;
+    font-weight: 800;
+    margin: 4px 0;
+    color: #0f172a;
+  }
+
+  .kpi-card.profit .kpi-value { color: #059669; }
+  .kpi-card.quote .kpi-value { color: var(--primary); }
+
+  .kpi-sub {
+    font-size: 0.82rem;
+    color: var(--muted);
+  }
+
+  /* Controls Panel */
+  .controls-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px;
+    margin-bottom: 20px;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 18px;
+  }
+
+  .control-group label {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.88rem;
+    font-weight: 600;
+    margin-bottom: 6px;
+  }
+
+  .control-inputs {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  input[type="range"] {
+    flex: 1;
+    accent-color: var(--primary);
+  }
+
+  input[type="number"] {
+    width: 82px;
+    padding: 6px 8px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    font-size: 0.9rem;
+    font-weight: 600;
+    text-align: right;
+  }
+
+  /* Chart Section */
+  .chart-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 18px;
+    margin-bottom: 20px;
+  }
+
+  .chart-header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+
+  .chart-header h2 {
+    font-size: 1.05rem;
+    font-weight: 700;
+  }
+
+  .chart-header p {
+    font-size: 0.82rem;
+    color: var(--muted);
+  }
+
+  .legend {
+    display: flex;
+    gap: 16px;
+    font-size: 0.82rem;
+    font-weight: 600;
+  }
+
+  .legend-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .dot {
+    width: 12px;
+    height: 12px;
+    border-radius: 3px;
+    display: inline-block;
+  }
+
+  .dot.cost { background: var(--cost-color); }
+  .dot.profit { background: var(--profit-color); }
+
+  .chart-empty {
+    text-align: center;
+    padding: 28px 16px;
+    color: var(--muted);
+    background: #f8fafc;
+    border-radius: 8px;
+    border: 1px dashed var(--border);
+    font-size: 0.9rem;
+  }
+
+  .chart-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .chart-row {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .chart-row-top {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.85rem;
+  }
+
+  .chart-row-name { font-weight: 600; }
+  .chart-row-figures { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .chart-row-figures strong { color: #059669; }
+
+  .bar-track {
+    width: 100%;
+    height: 22px;
+    background: #f1f5f9;
+    border-radius: 6px;
+    overflow: hidden;
+    display: flex;
+  }
+
+  .bar-cost {
+    background: var(--cost-color);
+    height: 100%;
+    transition: width 0.25s ease;
+  }
+
+  .bar-profit {
+    background: var(--profit-color);
+    height: 100%;
+    transition: width 0.25s ease;
+  }
+
+  /* Product Lines Table */
+  .table-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 18px;
+  }
+
+  .table-top {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+
+  .table-top h2 {
+    font-size: 1.05rem;
+    font-weight: 700;
+  }
+
+  .tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .tab {
+    padding: 6px 12px;
+    border-radius: 999px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    border: 1px solid var(--border);
+    background: #f8fafc;
+    color: var(--muted);
+  }
+
+  .tab.active {
+    background: #0f172a;
+    color: #fff;
+    border-color: #0f172a;
+  }
+
+  .table-wrap {
+    overflow-x: auto;
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    min-width: 720px;
+  }
+
+  th {
+    text-align: left;
+    font-size: 0.78rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+    padding: 10px 8px;
+    border-bottom: 2px solid var(--border);
+  }
+
+  th.num, td.num { text-align: right; }
+  th.center, td.center { text-align: center; }
+
+  td {
+    padding: 11px 8px;
+    border-bottom: 1px solid var(--border);
+    font-size: 0.9rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  tr.active-row { background: #f8fafc; }
+
+  .item-name { font-weight: 600; color: #0f172a; }
+  .item-cat { font-size: 0.76rem; color: var(--muted); }
+
+  .qty-box {
+    display: inline-flex;
+    align-items: center;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+    background: #fff;
+  }
+
+  .qty-btn {
+    border: none;
+    border-radius: 0;
+    padding: 4px 10px;
+    font-size: 1rem;
+    font-weight: 700;
+    background: #f8fafc;
+  }
+
+  .qty-btn:hover { background: #e2e8f0; }
+
+  .qty-input {
+    width: 44px;
+    border: none !important;
+    text-align: center !important;
+    font-weight: 700;
+    padding: 4px 2px !important;
+    -moz-appearance: textfield;
+  }
+
+  .qty-input::-webkit-outer-spin-button,
+  .qty-input::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+
+  .badge {
+    display: inline-block;
+    padding: 3px 8px;
+    border-radius: 999px;
+    font-size: 0.75rem;
+    font-weight: 700;
+  }
+
+  .badge.retail { background: var(--retail-bg); color: var(--retail-text); }
+  .badge.bulk { background: var(--bulk-bg); color: var(--bulk-text); }
+
+  .profit-cell { font-weight: 700; color: #059669; }
+  .zero-cell { color: #94a3b8; }
+
+  .toast {
+    position: fixed;
+    bottom: 20px;
+    right: 20px;
+    background: #0f172a;
+    color: #fff;
+    padding: 10px 16px;
+    border-radius: 8px;
+    font-size: 0.85rem;
+    font-weight: 600;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s ease;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+  }
+
+  .toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+
+<div class="container">
+  <header>
+    <div>
+      <h1>Sublimation Order Quote Calculator</h1>
+      <p>Real-time tiered blank pricing, custom markups, and net margin breakdown</p>
+    </div>
+    <div class="header-actions">
+      <button class="btn-primary" onclick="copyCustomerQuote()">Copy Quote</button>
+      <button onclick="resetDefaultQuote()">Reset Quote</button>
+      <button class="btn-danger" onclick="clearAll()">Clear All</button>
+    </div>
+  </header>
+
+  <!-- Summary KPIs -->
+  <section class="kpi-grid">
+    <div class="kpi-card">
+      <div class="kpi-label">Total Units</div>
+      <div class="kpi-value" id="kpiUnits">0</div>
+      <div class="kpi-sub" id="kpiActiveItems">0 active items</div>
+    </div>
+    <div class="kpi-card quote">
+      <div class="kpi-label">Customer Quote</div>
+      <div class="kpi-value" id="kpiQuote">₱0.00</div>
+      <div class="kpi-sub" id="kpiLayoutSub">Incl. ₱0 layout fee</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Production Cost</div>
+      <div class="kpi-value" id="kpiCost">₱0.00</div>
+      <div class="kpi-sub">Blanks + consumables</div>
+    </div>
+    <div class="kpi-card profit">
+      <div class="kpi-label">Net Profit</div>
+      <div class="kpi-value" id="kpiProfit">₱0.00</div>
+      <div class="kpi-sub" id="kpiMargin">0.0% gross margin</div>
+    </div>
+  </section>
+
+  <!-- Markup & Fee Controls -->
+  <section class="controls-card">
+    <div class="control-group">
+      <label for="retailMarkupNum">
+        <span>Retail Markup (1–9 pcs)</span>
+        <span id="retailMarkupLabel">100%</span>
+      </label>
+      <div class="control-inputs">
+Use code with caution.
+Production Cost vs. Net Profit by Active Line
+Stacked breakdown across quoted items & layout fee (₱)
+Production Cost
+Net Profit
+
+
+Product Quote Lines
+
+
+
+Item & Category	Qty	Tier	Unit Cost	Unit Price	Line Total	Line Profit
+
+Quote copied to clipboard!
+const PRODUCTS = [
+{ id: 'mug-white', name: 'Yasen White Mug (11oz)', category: 'Mugs', cost: 42.00, defaultQty: 10 },
+{ id: 'mug-inner', name: 'Inner Color Mug (11oz)', category: 'Mugs', cost: 54.00, defaultQty: 0 },
+{ id: 'mug-frosted', name: 'Clear / Frosted Mug (11oz)', category: 'Mugs', cost: 80.00, defaultQty: 0 },
+{ id: 'mug-magic', name: 'Magic Mug Black (Glossy)', category: 'Mugs', cost: 88.00, defaultQty: 0 },
+{ id: 'drifit-white', name: 'Kanvas Dri-Fit White (S–XL)', category: 'Apparel', cost: 71.50, defaultQty: 10 },
+{ id: 'drifit-black', name: 'Kanvas Dri-Fit Black (S–XL)', category: 'Apparel', cost: 78.50, defaultQty: 0 },
+{ id: 'polo-all', name: 'Active Polo All Colors (S–XL)', category: 'Apparel', cost: 211.50, defaultQty: 0 },
+{ id: 'hoodie-all', name: 'Hoodie Jacket All Colors (S–XL)', category: 'Apparel', cost: 407.50, defaultQty: 0 },
+{ id: 'cap-mesh', name: 'Mesh Cap (Single Color)', category: 'Textile & Caps', cost: 62.50, defaultQty: 0 },
+{ id: 'mousepad', name: 'Mouse Pad (3mm)', category: 'Desk & Gifts', cost: 30.50, defaultQty: 0 },
+{ id: 'ref-magnet', name: 'Aluminum Ref Magnet', category: 'Desk & Gifts', cost: 35.50, defaultQty: 0 },
+{ id: 'puzzle-a4', name: 'Puzzle A4 (Cardboard)', category: 'Desk & Gifts', cost: 52.50, defaultQty: 0 },
+{ id: 'plate-8', name: 'Coated Plate 8" with Stand', category: 'Awards & Decor', cost: 107.50, defaultQty: 0 },
+{ id: 'crystal-bl01', name: 'Crystal Frame BL-01 (8")', category: 'Awards & Decor', cost: 152.50, defaultQty: 0 },
+{ id: 'crystal-ty1', name: 'Crystal Plaque TY-1', category: 'Awards & Decor', cost: 432.50, defaultQty: 1 }
+];
+const CATEGORIES = ['All', 'Mugs', 'Apparel', 'Textile & Caps', 'Desk & Gifts', 'Awards & Decor'];
+let quantities = {};
+let activeCategory = 'All';
+let retailMarkup = 100;
+let bulkMarkup = 65;
+let layoutFee = 0;
+function formatPeso(val) {
+return '₱' + Number(val).toLocaleString('en-PH', {
+minimumFractionDigits: 2,
+maximumFractionDigits: 2
+});
+}
+// Rounds unit selling price cleanly to the nearest ₱5
+function calcUnitPrice(cost, isBulk) {
+const markup = isBulk ? bulkMarkup : retailMarkup;
+const raw = cost * (1 + markup / 100);
+return Math.round(raw / 5) * 5;
+}
+function init() {
+PRODUCTS.forEach(p => { quantities[p.id] = p.defaultQty; });
+bindControls();
+renderTabs();
+render();
+}
+function bindControls() {
+const syncPair = (rangeId, numId, setter) => {
+const rangeEl = document.getElementById(rangeId);
+const numEl = document.getElementById(numId);
+rangeEl.addEventListener('input', () => {
+numEl.value = rangeEl.value;
+setter(parseFloat(rangeEl.value) || 0);
+render();
+});
+numEl.addEventListener('input', () => {
+const val = Math.max(0, parseFloat(numEl.value) || 0);
+rangeEl.value = Math.min(val, parseFloat(rangeEl.max));
+setter(val);
+render();
+});
+};
+syncPair('retailMarkupRange', 'retailMarkupNum', v => { retailMarkup = v; });
+syncPair('bulkMarkupRange', 'bulkMarkupNum', v => { bulkMarkup = v; });
+syncPair('layoutFeeRange', 'layoutFeeNum', v => { layoutFee = v; });
+}
+function renderTabs() {
+const tabsEl = document.getElementById('categoryTabs');
+tabsEl.innerHTML = CATEGORIES.map(cat => <button class="tab ${cat === activeCategory ? 'active' : ''}" onclick="setCategory('${cat}')">${cat}</button>).join('');
+}
+function setCategory(cat) {
+activeCategory = cat;
+renderTabs();
+render();
+}
+function changeQty(id, delta) {
+quantities[id] = Math.max(0, (quantities[id] || 0) + delta);
+render();
+}
+function setQty(id, val) {
+quantities[id] = Math.max(0, parseInt(val, 10) || 0);
+render();
+}
+function resetDefaultQuote() {
+PRODUCTS.forEach(p => { quantities[p.id] = p.defaultQty; });
+retailMarkup = 100;
+bulkMarkup = 65;
+layoutFee = 0;
+document.getElementById('retailMarkupRange').value = 100;
+document.getElementById('retailMarkupNum').value = 100;
+document.getElementById('bulkMarkupRange').value = 65;
+document.getElementById('bulkMarkupNum').value = 65;
+document.getElementById('layoutFeeRange').value = 0;
+document.getElementById('layoutFeeNum').value = 0;
+render();
+}
+function clearAll() {
+PRODUCTS.forEach(p => { quantities[p.id] = 0; });
+layoutFee = 0;
+document.getElementById('layoutFeeRange').value = 0;
+document.getElementById('layoutFeeNum').value = 0;
+render();
+}
+function render() {
+document.getElementById('retailMarkupLabel').textContent = retailMarkup + '%';
+document.getElementById('bulkMarkupLabel').textContent = bulkMarkup + '%';
+document.getElementById('layoutFeeLabel').textContent = '₱' + layoutFee.toLocaleString('en-PH');
+let totalUnits = 0;
+let activeCount = 0;
+let totalCost = 0;
+let itemsRevenue = 0;
+const activeLines = [];
+const tbody = document.getElementById('productTableBody');
+tbody.innerHTML = '';
+PRODUCTS.forEach(p => {
+const qty = quantities[p.id] || 0;
+const isBulk = qty >= 10;
+const unitPrice = calcUnitPrice(p.cost, isBulk);
+const lineCost = p.cost * qty;
+const lineTotal = unitPrice * qty;
+const lineProfit = lineTotal - lineCost;
+if (qty > 0) {
+totalUnits += qty;
+activeCount++;
+totalCost += lineCost;
+itemsRevenue += lineTotal;
+activeLines.push({
+name: ${p.name} (${qty} pcs),
+cost: lineCost,
+profit: lineProfit,
+total: lineTotal
+});
+}
+if (activeCategory === 'All' || p.category === activeCategory) {
+const tr = document.createElement('tr');
+if (qty > 0) tr.className = 'active-row';
+tr.innerHTML = `
+${formatPeso(p.cost)}
+${formatPeso(unitPrice)}
+${formatPeso(lineTotal)}
+${formatPeso(lineProfit)}
+`;
+tbody.appendChild(tr);
+}
+});
+if (layoutFee > 0) {
+activeLines.push({
+name: 'Custom Layout Fee',
+cost: 0,
+profit: layoutFee,
+total: layoutFee
+});
+}
+const customerQuote = itemsRevenue + layoutFee;
+const netProfit = customerQuote - totalCost;
+const grossMargin = customerQuote > 0 ? (netProfit / customerQuote) * 100 : 0;
+// Update KPI Cards
+document.getElementById('kpiUnits').textContent = totalUnits;
+document.getElementById('kpiActiveItems').textContent = ${activeCount} active item${activeCount === 1 ? '' : 's'};
+document.getElementById('kpiQuote').textContent = formatPeso(customerQuote);
+document.getElementById('kpiLayoutSub').textContent = Incl. ₱${layoutFee.toLocaleString('en-PH')} layout fee;
+document.getElementById('kpiCost').textContent = formatPeso(totalCost);
+document.getElementById('kpiProfit').textContent = formatPeso(netProfit);
+document.getElementById('kpiMargin').textContent = ${grossMargin.toFixed(1)}% gross margin;
+// Render Fixed Stacked Breakdown Chart
+renderChart(activeLines);
+}
+function renderChart(lines) {
+const chartEl = document.getElementById('chartContainer');
+if (lines.length === 0) {
+chartEl.innerHTML = <div class="chart-empty">No active quote items or fees. Increase item quantities or add a layout fee to inspect cost and profit.</div>;
+return;
+}
+const maxLineTotal = Math.max(...lines.map(l => l.total), 1);
+chartEl.innerHTML = <div class="chart-rows"> + lines.map(line => {
+const costPct = (line.cost / maxLineTotal) * 100;
+const profitPct = Math.max(0, (line.profit / maxLineTotal) * 100);
+return <div class="chart-row"> <div class="chart-row-top"> <span class="chart-row-name">${line.name}</span> <span class="chart-row-figures"> Cost: ${formatPeso(line.cost)} &nbsp;|&nbsp; <strong>Profit: ${formatPeso(line.profit)}</strong> &nbsp;|&nbsp; Total: ${formatPeso(line.total)} </span> </div> <div class="bar-track" title="Cost: ${formatPeso(line.cost)} | Profit: ${formatPeso(line.profit)}"> <div class="bar-cost" style="width: ${costPct}%"></div> <div class="bar-profit" style="width: ${profitPct}%"></div> </div> </div>;
+}).join('') + </div>;
+}
+function copyCustomerQuote() {
+let lines = ['SUBLIMATION ORDER QUOTE', '------------------------'];
+let total = 0;
+PRODUCTS.forEach(p => {
+const qty = quantities[p.id] || 0;
+if (qty > 0) {
+const isBulk = qty >= 10;
+const unitPrice = calcUnitPrice(p.cost, isBulk);
+const lineTotal = unitPrice * qty;
+total += lineTotal;
+lines.push(• ${p.name} x${qty} @ ${formatPeso(unitPrice)} = ${formatPeso(lineTotal)});
+}
+});
+if (layoutFee > 0) {
+total += layoutFee;
+lines.push(• Custom Layout Fee = ${formatPeso(layoutFee)});
+}
+if (total === 0) {
+lines.push('No items selected yet.');
+} else {
+lines.push('------------------------');
+lines.push(TOTAL QUOTE: ${formatPeso(total)});
+}
+navigator.clipboard.writeText(lines.join('\n')).then(() => {
+const toast = document.getElementById('toast');
+toast.classList.add('show');
+setTimeout(() => toast.classList.remove('show'), 2200);
+});
+}
+init();
+
+<FollowUp>
+Would you like to **customize anything else** in this calculator, such as:
+* **Adding new items** (e.g., magic mugs with inner color, sublimation tumblers, or specific BPO hoodie tiers)
+* **Changing the bulk discount threshold** (currently set to **10+ pcs**) or adding a **50% downpayment** display
+* **Adding editable blank costs** so you can update supplier prices directly on the page
+</FollowUp>
+Try without personalization
+adding a **50% downpayment** display and Press and pixel.logo on
+2:24 PM
+I've updated your Sublimation Order Quote Calculator with the 50% Downpayment display and your Press & Pixel Cebu logo banner!
+
+What’s Added & Updated:
+
+• Press & Pixel Cebu Logo Banner: Built a sleek, embedded SVG/CSS logo header matching your colorful swoosh-and-pixel icon, "PRESS & PIXEL CEBU" branding, and "WHERE CREATIVITY MEETS QUALITY" tagline—plus an optional "Upload Custom Banner" button if you want to load your exact PNG image file directly from your phone or PC.
+• 50% Downpayment & Balance Display: Added a dedicated 50% Downpayment summary card that calculates the exact 50% required downpayment and 50% remaining balance in real time.
+• Updated Copy Quote Button: When you tap Copy Quote, it now automatically includes your Press & Pixel Cebu header, the 50% Downpayment Required, and the 50% Balance Upon Completion so you can paste it straight to your clients.
+html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Press & Pixel Cebu — Sublimation Quote Calculator</title>
+<style>
+  :root {
+    --bg: #f4f6f9;
+    --card: #ffffff;
+    --text: #1e293b;
+    --muted: #64748b;
+    --border: #e2e8f0;
+    --primary: #2563eb;
+    --primary-hover: #1d4ed8;
+    --cost-color: #64748b;
+    --profit-color: #10b981;
+    --dp-color: #7c3aed;
+    --bulk-bg: #dbeafe;
+    --bulk-text: #1e40af;
+    --retail-bg: #f1f5f9;
+    --retail-text: #475569;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.5;
+    padding: 16px;
+  }
+
+  .container {
+    max-width: 1180px;
+    margin: 0 auto;
+  }
+
+  /* Brand Banner Header */
+  .brand-banner {
+    background: linear-gradient(125deg, #0b113a 0%, #1e1b6b 42%, #7e1d7a 78%, #ea580c 100%);
+    border-radius: 14px;
+    padding: 18px 24px;
+    margin-bottom: 18px;
+    color: #ffffff;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+    box-shadow: 0 6px 18px rgba(15, 23, 42, 0.16);
+    position: relative;
+    overflow: hidden;
+  }
+
+  .brand-left {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+
+  .brand-logo-svg {
+    width: 64px;
+    height: 64px;
+    flex-shrink: 0;
+    filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.35));
+  }
+
+  .brand-custom-img {
+    max-height: 68px;
+    border-radius: 8px;
+    display: none;
+  }
+
+  .brand-text-wrap h1 {
+    font-size: 1.65rem;
+    font-weight: 900;
+    letter-spacing: 0.04em;
+    line-height: 1.1;
+    text-shadow: 0 2px 8px rgba(0,0,0,0.4);
+  }
+
+  .brand-cebu {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 0.85rem;
+    font-weight: 700;
+    letter-spacing: 0.25em;
+    margin: 4px 0;
+    color: #f8fafc;
+  }
+
+  .brand-cebu::before,
+  .brand-cebu::after {
+    content: "";
+    height: 1.5px;
+    width: 38px;
+    background: rgba(255, 255, 255, 0.75);
+  }
+
+  .brand-tagline {
+    font-size: 0.74rem;
+    font-weight: 600;
+    letter-spacing: 0.16em;
+    color: #e2e8f0;
+    text-transform: uppercase;
+  }
+
+  .header-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  button, .upload-label {
+    cursor: pointer;
+    font-family: inherit;
+    font-size: 0.84rem;
+    font-weight: 600;
+    border-radius: 8px;
+    padding: 8px 14px;
+    border: 1px solid rgba(255,255,255,0.28);
+    background: rgba(255,255,255,0.14);
+    color: #ffffff;
+    backdrop-filter: blur(6px);
+    transition: all 0.15s ease;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  button:hover, .upload-label:hover { background: rgba(255,255,255,0.24); }
+
+  button.btn-copy {
+    background: #10b981;
+    border-color: #10b981;
+    color: #ffffff;
+  }
+
+  button.btn-copy:hover { background: #059669; }
+
+  button.btn-clear {
+    background: rgba(220, 38, 38, 0.75);
+    border-color: rgba(254, 202, 202, 0.4);
+  }
+
+  button.btn-clear:hover { background: rgba(220, 38, 38, 0.92); }
+
+  /* KPI Summary Cards */
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 14px;
+    margin-bottom: 20px;
+  }
+
+  .kpi-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.03);
+  }
+
+  .kpi-label {
+    font-size: 0.78rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+  }
+
+  .kpi-value {
+    font-size: 1.55rem;
+    font-weight: 800;
+    margin: 4px 0;
+    color: #0f172a;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .kpi-card.quote .kpi-value { color: var(--primary); }
+  .kpi-card.downpayment { border-left: 4px solid var(--dp-color); }
+  .kpi-card.downpayment .kpi-value { color: var(--dp-color); }
+  .kpi-card.profit .kpi-value { color: #059669; }
+
+  .kpi-sub {
+    font-size: 0.8rem;
+    color: var(--muted);
+  }
+
+  /* Controls Panel */
+  .controls-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px;
+    margin-bottom: 20px;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 18px;
+  }
+
+  .control-group label {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.88rem;
+    font-weight: 600;
+    margin-bottom: 6px;
+  }
+
+  .control-inputs {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  input[type="range"] {
+    flex: 1;
+    accent-color: var(--primary);
+  }
+
+  input[type="number"] {
+    width: 82px;
+    padding: 6px 8px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    font-size: 0.9rem;
+    font-weight: 600;
+    text-align: right;
+  }
+
+  /* Chart Section */
+  .chart-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 18px;
+    margin-bottom: 20px;
+  }
+
+  .chart-header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+
+  .chart-header h2 {
+    font-size: 1.05rem;
+    font-weight: 700;
+  }
+
+  .chart-header p {
+    font-size: 0.82rem;
+    color: var(--muted);
+  }
+
+  .legend {
+    display: flex;
+    gap: 16px;
+    font-size: 0.82rem;
+    font-weight: 600;
+  }
+
+  .legend-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .dot {
+    width: 12px;
+    height: 12px;
+    border-radius: 3px;
+    display: inline-block;
+  }
+
+  .dot.cost { background: var(--cost-color); }
+  .dot.profit { background: var(--profit-color); }
+
+  .chart-empty {
+    text-align: center;
+    padding: 28px 16px;
+    color: var(--muted);
+    background: #f8fafc;
+    border-radius: 8px;
+    border: 1px dashed var(--border);
+    font-size: 0.9rem;
+  }
+
+  .chart-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .chart-row {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .chart-row-top {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.85rem;
+  }
+
+  .chart-row-name { font-weight: 600; }
+  .chart-row-figures { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .chart-row-figures strong { color: #059669; }
+
+  .bar-track {
+    width: 100%;
+    height: 22px;
+    background: #f1f5f9;
+    border-radius: 6px;
+    overflow: hidden;
+    display: flex;
+  }
+
+  .bar-cost {
+    background: var(--cost-color);
+    height: 100%;
+    transition: width 0.25s ease;
+  }
+
+  .bar-profit {
+    background: var(--profit-color);
+    height: 100%;
+    transition: width 0.25s ease;
+  }
+
+  /* Product Lines Table */
+  .table-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 18px;
+  }
+
+  .table-top {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+
+  .table-top h2 {
+    font-size: 1.05rem;
+    font-weight: 700;
+  }
+
+  .tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .tab {
+    padding: 6px 12px;
+    border-radius: 999px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    border: 1px solid var(--border);
+    background: #f8fafc;
+    color: var(--muted);
+  }
+
+  .tab:hover { background: #e2e8f0; color: #0f172a; }
+
+  .tab.active {
+    background: #0f172a;
+    color: #fff;
+    border-color: #0f172a;
+  }
+
+  .table-wrap {
+    overflow-x: auto;
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    min-width: 720px;
+  }
+
+  th {
+    text-align: left;
+    font-size: 0.78rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+    padding: 10px 8px;
+    border-bottom: 2px solid var(--border);
+  }
+
+  th.num, td.num { text-align: right; }
+  th.center, td.center { text-align: center; }
+
+  td {
+    padding: 11px 8px;
+    border-bottom: 1px solid var(--border);
+    font-size: 0.9rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  tr.active-row { background: #f8fafc; }
+
+  .item-name { font-weight: 600; color: #0f172a; }
+  .item-cat { font-size: 0.76rem; color: var(--muted); }
+
+  .qty-box {
+    display: inline-flex;
+    align-items: center;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+    background: #fff;
+  }
+
+  .qty-btn {
+    border: none;
+    border-radius: 0;
+    padding: 4px 10px;
+    font-size: 1rem;
+    font-weight: 700;
+    background: #f8fafc;
+    color: #0f172a;
+  }
+
+  .qty-btn:hover { background: #e2e8f0; }
+
+  .qty-input {
+    width: 44px;
+    border: none !important;
+    text-align: center !important;
+    font-weight: 700;
+    padding: 4px 2px !important;
+    color: #0f172a;
+    -moz-appearance: textfield;
+  }
+
+  .qty-input::-webkit-outer-spin-button,
+  .qty-input::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+
+  .badge {
+    display: inline-block;
+    padding: 3px 8px;
+    border-radius: 999px;
+    font-size: 0.75rem;
+    font-weight: 700;
+  }
+
+  .badge.retail { background: var(--retail-bg); color: var(--retail-text); }
+  .badge.bulk { background: var(--bulk-bg); color: var(--bulk-text); }
+
+  .profit-cell { font-weight: 700; color: #059669; }
+  .zero-cell { color: #94a3b8; }
+
+  .toast {
+    position: fixed;
+    bottom: 20px;
+    right: 20px;
+    background: #0f172a;
+    color: #fff;
+    padding: 10px 16px;
+    border-radius: 8px;
+    font-size: 0.85rem;
+    font-weight: 600;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s ease;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.2);
+    z-index: 99;
+  }
+
+  .toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+
+<div class="container">
+  <!-- Press & Pixel Cebu Brand Header -->
+  <header class="brand-banner">
+    <div class="brand-left">
+Use code with caution.
+PRESS & PIXEL
+CEBU
+Where Creativity Meets Quality
+
+Copy Quote
+Use Image File
+Reset Quote
+Clear All
+
+Total Units
+0
+0 active items
+
+
+Customer Quote
+₱0.00
+Incl. ₱0 layout fee
+
+
+50% Downpayment
+₱0.00
+Balance: ₱0.00
+
+
+Production Cost
+₱0.00
+Blanks + consumables
+
+
+Net Profit
+₱0.00
+0.0% gross margin
+Production Cost vs. Net Profit by Active Line
+Stacked breakdown across quoted items & layout fee (₱)
+Production Cost
+Net Profit
+
+
+Product Quote Lines
+
+
+
+Item & Category	Qty	Tier	Unit Cost	Unit Price	Line Total	Line Profit
+
+Quote copied to clipboard!
+const PRODUCTS = [
+{ id: 'mug-white', name: 'Yasen White Mug (11oz)', category: 'Mugs', cost: 42.00, defaultQty: 10 },
+{ id: 'mug-inner', name: 'Inner Color Mug (11oz)', category: 'Mugs', cost: 54.00, defaultQty: 0 },
+{ id: 'mug-frosted', name: 'Clear / Frosted Mug (11oz)', category: 'Mugs', cost: 80.00, defaultQty: 0 },
+{ id: 'mug-magic', name: 'Magic Mug Black (Glossy)', category: 'Mugs', cost: 88.00, defaultQty: 0 },
+{ id: 'drifit-white', name: 'Kanvas Dri-Fit White (S–XL)', category: 'Apparel', cost: 71.50, defaultQty: 10 },
+{ id: 'drifit-black', name: 'Kanvas Dri-Fit Black (S–XL)', category: 'Apparel', cost: 78.50, defaultQty: 0 },
+{ id: 'polo-all', name: 'Active Polo All Colors (S–XL)', category: 'Apparel', cost: 211.50, defaultQty: 0 },
+{ id: 'hoodie-all', name: 'Hoodie Jacket All Colors (S–XL)', category: 'Apparel', cost: 407.50, defaultQty: 0 },
+{ id: 'cap-mesh', name: 'Mesh Cap (Single Color)', category: 'Textile & Caps', cost: 62.50, defaultQty: 0 },
+{ id: 'mousepad', name: 'Mouse Pad (3mm)', category: 'Desk & Gifts', cost: 30.50, defaultQty: 0 },
+{ id: 'ref-magnet', name: 'Aluminum Ref Magnet', category: 'Desk & Gifts', cost: 35.50, defaultQty: 0 },
+{ id: 'puzzle-a4', name: 'Puzzle A4 (Cardboard)', category: 'Desk & Gifts', cost: 52.50, defaultQty: 0 },
+{ id: 'plate-8', name: 'Coated Plate 8" with Stand', category: 'Awards & Decor', cost: 107.50, defaultQty: 0 },
+{ id: 'crystal-bl01', name: 'Crystal Frame BL-01 (8")', category: 'Awards & Decor', cost: 152.50, defaultQty: 0 },
+{ id: 'crystal-ty1', name: 'Crystal Plaque TY-1', category: 'Awards & Decor', cost: 432.50, defaultQty: 1 }
+];
+const CATEGORIES = ['All', 'Mugs', 'Apparel', 'Textile & Caps', 'Desk & Gifts', 'Awards & Decor'];
+let quantities = {};
+let activeCategory = 'All';
+let retailMarkup = 100;
+let bulkMarkup = 65;
+let layoutFee = 0;
+function formatPeso(val) {
+return '₱' + Number(val).toLocaleString('en-PH', {
+minimumFractionDigits: 2,
+maximumFractionDigits: 2
+});
+}
+function calcUnitPrice(cost, isBulk) {
+const markup = isBulk ? bulkMarkup : retailMarkup;
+const raw = cost * (1 + markup / 100);
+return Math.round(raw / 5) * 5;
+}
+function handleLogoUpload(event) {
+const file = event.target.files[0];
+if (!file) return;
+const reader = new FileReader();
+reader.onload = function(e) {
+const img = document.getElementById('customLogoImg');
+img.src = e.target.result;
+img.style.display = 'block';
+document.getElementById('defaultLogoSvg').style.display = 'none';
+};
+reader.readAsDataURL(file);
+}
+function init() {
+PRODUCTS.forEach(p => { quantities[p.id] = p.defaultQty; });
+bindControls();
+renderTabs();
+render();
+}
+function bindControls() {
+const syncPair = (rangeId, numId, setter) => {
+const rangeEl = document.getElementById(rangeId);
+const numEl = document.getElementById(numId);
+rangeEl.addEventListener('input', () => {
+numEl.value = rangeEl.value;
+setter(parseFloat(rangeEl.value) || 0);
+render();
+});
+numEl.addEventListener('input', () => {
+const val = Math.max(0, parseFloat(numEl.value) || 0);
+rangeEl.value = Math.min(val, parseFloat(rangeEl.max));
+setter(val);
+render();
+});
+};
+syncPair('retailMarkupRange', 'retailMarkupNum', v => { retailMarkup = v; });
+syncPair('bulkMarkupRange', 'bulkMarkupNum', v => { bulkMarkup = v; });
+syncPair('layoutFeeRange', 'layoutFeeNum', v => { layoutFee = v; });
+}
+function renderTabs() {
+const tabsEl = document.getElementById('categoryTabs');
+tabsEl.innerHTML = CATEGORIES.map(cat => <button class="tab ${cat === activeCategory ? 'active' : ''}" onclick="setCategory('${cat}')">${cat}</button>).join('');
+}
+function setCategory(cat) {
+activeCategory = cat;
+renderTabs();
+render();
+}
+function changeQty(id, delta) {
+quantities[id] = Math.max(0, (quantities[id] || 0) + delta);
+render();
+}
+function setQty(id, val) {
+quantities[id] = Math.max(0, parseInt(val, 10) || 0);
+render();
+}
+function resetDefaultQuote() {
+PRODUCTS.forEach(p => { quantities[p.id] = p.defaultQty; });
+retailMarkup = 100;
+bulkMarkup = 65;
+layoutFee = 0;
+document.getElementById('retailMarkupRange').value = 100;
+document.getElementById('retailMarkupNum').value = 100;
+document.getElementById('bulkMarkupRange').value = 65;
+document.getElementById('bulkMarkupNum').value = 65;
+document.getElementById('layoutFeeRange').value = 0;
+document.getElementById('layoutFeeNum').value = 0;
+render();
+}
+function clearAll() {
+PRODUCTS.forEach(p => { quantities[p.id] = 0; });
+layoutFee = 0;
+document.getElementById('layoutFeeRange').value = 0;
+document.getElementById('layoutFeeNum').value = 0;
+render();
+}
+function render() {
+document.getElementById('retailMarkupLabel').textContent = retailMarkup + '%';
+document.getElementById('bulkMarkupLabel').textContent = bulkMarkup + '%';
+document.getElementById('layoutFeeLabel').textContent = '₱' + layoutFee.toLocaleString('en-PH');
+let totalUnits = 0;
+let activeCount = 0;
+let totalCost = 0;
+let itemsRevenue = 0;
+const activeLines = [];
+const tbody = document.getElementById('productTableBody');
+tbody.innerHTML = '';
+PRODUCTS.forEach(p => {
+const qty = quantities[p.id] || 0;
+const isBulk = qty >= 10;
+const unitPrice = calcUnitPrice(p.cost, isBulk);
+const lineCost = p.cost * qty;
+const lineTotal = unitPrice * qty;
+const lineProfit = lineTotal - lineCost;
+if (qty > 0) {
+totalUnits += qty;
+activeCount++;
+totalCost += lineCost;
+itemsRevenue += lineTotal;
+activeLines.push({
+name: ${p.name} (${qty} pcs),
+cost: lineCost,
+profit: lineProfit,
+total: lineTotal
+});
+}
+if (activeCategory === 'All' || p.category === activeCategory) {
+const tr = document.createElement('tr');
+if (qty > 0) tr.className = 'active-row';
+tr.innerHTML = `
+${formatPeso(p.cost)}
+${formatPeso(unitPrice)}
+${formatPeso(lineTotal)}
+${formatPeso(lineProfit)}
+`;
+tbody.appendChild(tr);
+}
+});
+if (layoutFee > 0) {
+activeLines.push({
+name: 'Custom Layout Fee',
+cost: 0,
+profit: layoutFee,
+total: layoutFee
+});
+}
+const customerQuote = itemsRevenue + layoutFee;
+const downpayment = customerQuote * 0.5;
+const balance = customerQuote - downpayment;
+const netProfit = customerQuote - totalCost;
+const grossMargin = customerQuote > 0 ? (netProfit / customerQuote) * 100 : 0;
+// Update KPI Cards
+document.getElementById('kpiUnits').textContent = totalUnits;
+document.getElementById('kpiActiveItems').textContent = ${activeCount} active item${activeCount === 1 ? '' : 's'};
+document.getElementById('kpiQuote').textContent = formatPeso(customerQuote);
+document.getElementById('kpiLayoutSub').textContent = Incl. ₱${layoutFee.toLocaleString('en-PH')} layout fee;
+document.getElementById('kpiDownpayment').textContent = formatPeso(downpayment);
+document.getElementById('kpiBalanceSub').textContent = Balance: ${formatPeso(balance)};
+document.getElementById('kpiCost').textContent = formatPeso(totalCost);
+document.getElementById('kpiProfit').textContent = formatPeso(netProfit);
+document.getElementById('kpiMargin').textContent = ${grossMargin.toFixed(1)}% gross margin;
+// Render Stacked Breakdown Chart
+renderChart(activeLines);
+}
+function renderChart(lines) {
+const chartEl = document.getElementById('chartContainer');
+if (lines.length === 0) {
+chartEl.innerHTML = <div class="chart-empty">No active quote items or fees. Increase item quantities or add a layout fee to inspect cost and profit.</div>;
+return;
+}
+const maxLineTotal = Math.max(...lines.map(l => l.total), 1);
+chartEl.innerHTML = <div class="chart-rows"> + lines.map(line => {
+const costPct = (line.cost / maxLineTotal) * 100;
+const profitPct = Math.max(0, (line.profit / maxLineTotal) * 100);
+return <div class="chart-row"> <div class="chart-row-top"> <span class="chart-row-name">${line.name}</span> <span class="chart-row-figures"> Cost: ${formatPeso(line.cost)} &nbsp;|&nbsp; <strong>Profit: ${formatPeso(line.profit)}</strong> &nbsp;|&nbsp; Total: ${formatPeso(line.total)} </span> </div> <div class="bar-track" title="Cost: ${formatPeso(line.cost)} | Profit: ${formatPeso(line.profit)}"> <div class="bar-cost" style="width: ${costPct}%"></div> <div class="bar-profit" style="width: ${profitPct}%"></div> </div> </div>;
+}).join('') + </div>;
+}
+function copyCustomerQuote() {
+let lines = [
+'PRESS & PIXEL CEBU',
+'Where Creativity Meets Quality',
+'------------------------',
+'SUBLIMATION ORDER QUOTE:'
+];
+let total = 0;
+PRODUCTS.forEach(p => {
+const qty = quantities[p.id] || 0;
+if (qty > 0) {
+const isBulk = qty >= 10;
+const unitPrice = calcUnitPrice(p.cost, isBulk);
+const lineTotal = unitPrice * qty;
+total += lineTotal;
+lines.push(• ${p.name} x${qty} @ ${formatPeso(unitPrice)} = ${formatPeso(lineTotal)});
+}
+});
+if (layoutFee > 0) {
+total += layoutFee;
+lines.push(• Custom Layout Fee = ${formatPeso(layoutFee)});
+}
+if (total === 0) {
+lines.push('No items selected yet.');
+} else {
+const downpayment = total * 0.5;
+const balance = total - downpayment;
+lines.push('------------------------');
+lines.push(TOTAL QUOTE: ${formatPeso(total)});
+lines.push(50% Downpayment Required: ${formatPeso(downpayment)});
+lines.push(50% Balance Upon Completion: ${formatPeso(balance)});
+}
+navigator.clipboard.writeText(lines.join('\n')).then(() => {
+const toast = document.getElementById('toast');
+toast.classList.add('show');
+setTimeout(() => toast.classList.remove('show'), 2200);
+});
+}
+init();
+
+<FollowUp>
+Would you like to add any other details to the calculator or the **Copy Quote** message—such as your **GCash / Maya payment details**, **Rush Fee toggle**, or **custom item pricing**?
+</FollowUp>
+Try without personalization
+Yes all.of those
+2:25 PM
+I have updated your Press & Pixel Cebu Sublimation Quote Calculator to include all of those features in one complete, ready-to-use file.
+
+What’s New & Included:
+
+• Rush Order Fee Toggle: Switch Rush Order on or off with an adjustable percentage (default +25%). It automatically updates the Customer Quote, 50% Downpayment, Net Profit, and appears as its own bar in the Production Cost vs. Net Profit chart.
+• Custom Item & Pricing Form: Add one-off or custom client items on the fly (enter item name, unit cost, unit price, and quantity) or adjust the Unit Cost of any existing product right in the table.
+• Payment Details Panel (GCash / Maya): Pre-filled with your GCash (0945-844-9555 / 0968-347-6683) and Maya (0968-347-6683) numbers under Aldrin Rojas (from our past conversations), with editable fields and a toggle to automatically include them when you click Copy Quote.
+• Press & Pixel Cebu Branding & 50% Downpayment Card: Keeps your banner, custom logo uploader, live stacked profit chart, and instant Messenger/Viber quote formatter.
+html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Press & Pixel Cebu — Sublimation Quote Calculator</title>
+<style>
+  :root {
+    --bg: #f4f6f9;
+    --card: #ffffff;
+    --text: #1e293b;
+    --muted: #64748b;
+    --border: #e2e8f0;
+    --primary: #2563eb;
+    --primary-hover: #1d4ed8;
+    --cost-color: #64748b;
+    --profit-color: #10b981;
+    --dp-color: #7c3aed;
+    --rush-color: #ea580c;
+    --bulk-bg: #dbeafe;
+    --bulk-text: #1e40af;
+    --retail-bg: #f1f5f9;
+    --retail-text: #475569;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.5;
+    padding: 16px;
+  }
+
+  .container {
+    max-width: 1200px;
+    margin: 0 auto;
+  }
+
+  /* Brand Banner Header */
+  .brand-banner {
+    background: linear-gradient(125deg, #0b113a 0%, #1e1b6b 42%, #7e1d7a 78%, #ea580c 100%);
+    border-radius: 14px;
+    padding: 18px 24px;
+    margin-bottom: 18px;
+    color: #ffffff;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+    box-shadow: 0 6px 18px rgba(15, 23, 42, 0.16);
+  }
+
+  .brand-left {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+
+  .brand-logo-svg {
+    width: 64px;
+    height: 64px;
+    flex-shrink: 0;
+    filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.35));
+  }
+
+  .brand-custom-img {
+    max-height: 68px;
+    border-radius: 8px;
+    display: none;
+  }
+
+  .brand-text-wrap h1 {
+    font-size: 1.65rem;
+    font-weight: 900;
+    letter-spacing: 0.04em;
+    line-height: 1.1;
+    text-shadow: 0 2px 8px rgba(0,0,0,0.4);
+  }
+
+  .brand-cebu {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 0.85rem;
+    font-weight: 700;
+    letter-spacing: 0.25em;
+    margin: 4px 0;
+    color: #f8fafc;
+  }
+
+  .brand-cebu::before,
+  .brand-cebu::after {
+    content: "";
+    height: 1.5px;
+    width: 38px;
+    background: rgba(255, 255, 255, 0.75);
+  }
+
+  .brand-tagline {
+    font-size: 0.74rem;
+    font-weight: 600;
+    letter-spacing: 0.16em;
+    color: #e2e8f0;
+    text-transform: uppercase;
+  }
+
+  .header-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .banner-btn {
+    cursor: pointer;
+    font-family: inherit;
+    font-size: 0.84rem;
+    font-weight: 600;
+    border-radius: 8px;
+    padding: 8px 14px;
+    border: 1px solid rgba(255,255,255,0.28);
+    background: rgba(255,255,255,0.14);
+    color: #ffffff;
+    backdrop-filter: blur(6px);
+    transition: all 0.15s ease;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .banner-btn:hover { background: rgba(255,255,255,0.24); }
+
+  .banner-btn.btn-copy {
+    background: #10b981;
+    border-color: #10b981;
+  }
+
+  .banner-btn.btn-copy:hover { background: #059669; }
+
+  .banner-btn.btn-clear {
+    background: rgba(220, 38, 38, 0.78);
+    border-color: rgba(254, 202, 202, 0.4);
+  }
+
+  .banner-btn.btn-clear:hover { background: rgba(220, 38, 38, 0.94); }
+
+  /* KPI Summary Cards */
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 14px;
+    margin-bottom: 18px;
+  }
+
+  .kpi-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 15px 16px;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.03);
+  }
+
+  .kpi-label {
+    font-size: 0.76rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+  }
+
+  .kpi-value {
+    font-size: 1.5rem;
+    font-weight: 800;
+    margin: 4px 0;
+    color: #0f172a;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .kpi-card.quote .kpi-value { color: var(--primary); }
+  .kpi-card.downpayment { border-left: 4px solid var(--dp-color); }
+  .kpi-card.downpayment .kpi-value { color: var(--dp-color); }
+  .kpi-card.profit .kpi-value { color: #059669; }
+
+  .kpi-sub {
+    font-size: 0.79rem;
+    color: var(--muted);
+  }
+
+  /* Controls & Rush Fee Grid */
+  .controls-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px;
+    margin-bottom: 18px;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(225px, 1fr));
+    gap: 18px;
+  }
+
+  .control-group label {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 0.86rem;
+    font-weight: 600;
+    margin-bottom: 6px;
+  }
+
+  .control-inputs {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  input[type="range"] {
+    flex: 1;
+    accent-color: var(--primary);
+  }
+
+  input[type="number"], input[type="text"] {
+    padding: 6px 8px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    font-size: 0.88rem;
+    font-family: inherit;
+    color: var(--text);
+  }
+
+  .control-inputs input[type="number"] {
+    width: 78px;
+    font-weight: 600;
+    text-align: right;
+  }
+
+  /* Rush Toggle Switch */
+  .rush-box {
+    background: #fff7ed;
+    border: 1px solid #fed7aa;
+    border-radius: 10px;
+    padding: 10px 12px;
+  }
+
+  .rush-box.active {
+    background: #ffedd5;
+    border-color: #fb923c;
+  }
+
+  .switch-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+  }
+
+  .switch-wrap input {
+    width: 18px;
+    height: 18px;
+    accent-color: var(--rush-color);
+    cursor: pointer;
+  }
+
+  /* Payment Details Accordion/Card */
+  .payment-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px;
+    margin-bottom: 18px;
+  }
+
+  .payment-top {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+
+  .payment-top h2 {
+    font-size: 1rem;
+    font-weight: 700;
+  }
+
+  .payment-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 12px;
+  }
+
+  .field-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .field-stack span {
+    font-size: 0.76rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  /* Chart Section */
+  .chart-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 18px;
+    margin-bottom: 18px;
+  }
+
+  .chart-header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+
+  .chart-header h2 {
+    font-size: 1.05rem;
+    font-weight: 700;
+  }
+
+  .chart-header p {
+    font-size: 0.82rem;
+    color: var(--muted);
+  }
+
+  .legend {
+    display: flex;
+    gap: 16px;
+    font-size: 0.82rem;
+    font-weight: 600;
+  }
+
+  .legend-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .dot {
+    width: 12px;
+    height: 12px;
+    border-radius: 3px;
+    display: inline-block;
+  }
+
+  .dot.cost { background: var(--cost-color); }
+  .dot.profit { background: var(--profit-color); }
+
+  .chart-empty {
+    text-align: center;
+    padding: 28px 16px;
+    color: var(--muted);
+    background: #f8fafc;
+    border-radius: 8px;
+    border: 1px dashed var(--border);
+    font-size: 0.9rem;
+  }
+
+  .chart-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .chart-row {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .chart-row-top {
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px;
+    font-size: 0.85rem;
+  }
+
+  .chart-row-name { font-weight: 600; }
+  .chart-row-figures { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .chart-row-figures strong { color: #059669; }
+
+  .bar-track {
+    width: 100%;
+    height: 22px;
+    background: #f1f5f9;
+    border-radius: 6px;
+    overflow: hidden;
+    display: flex;
+  }
+
+  .bar-cost {
+    background: var(--cost-color);
+    height: 100%;
+    transition: width 0.25s ease;
+  }
+
+  .bar-profit {
+    background: var(--profit-color);
+    height: 100%;
+    transition: width 0.25s ease;
+  }
+
+  /* Custom Item Creator */
+  .custom-item-bar {
+    background: #f8fafc;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px;
+    margin-bottom: 16px;
+    display: grid;
+    grid-template-columns: 2fr 1fr 1fr 0.8fr auto;
+    gap: 10px;
+    align-items: end;
+  }
+
+  @media (max-width: 780px) {
+    .custom-item-bar {
+      grid-template-columns: 1fr 1fr;
+    }
+    .custom-item-bar .full-span {
+      grid-column: span 2;
+    }
+  }
+
+  .btn-add {
+    background: var(--primary);
+    color: #fff;
+    border: none;
+    border-radius: 8px;
+    padding: 8px 14px;
+    font-weight: 600;
+    font-size: 0.85rem;
+    cursor: pointer;
+    height: 34px;
+  }
+
+  .btn-add:hover { background: var(--primary-hover); }
+
+  /* Product Lines Table */
+  .table-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 18px;
+  }
+
+  .table-top {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+
+  .table-top h2 {
+    font-size: 1.05rem;
+    font-weight: 700;
+  }
+
+  .tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .tab {
+    padding: 6px 12px;
+    border-radius: 999px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    border: 1px solid var(--border);
+    background: #f8fafc;
+    color: var(--muted);
+    cursor: pointer;
+  }
+
+  .tab:hover { background: #e2e8f0; color: #0f172a; }
+
+  .tab.active {
+    background: #0f172a;
+    color: #fff;
+    border-color: #0f172a;
+  }
+
+  .table-wrap {
+    overflow-x: auto;
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    min-width: 780px;
+  }
+
+  th {
+    text-align: left;
+    font-size: 0.76rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+    padding: 10px 8px;
+Use code with caution.
+border-bottom: 2px solid var(--border);
+}
+th.num, td.num { text-align: right; }
+th.center, td.center { text-align: center; }
+td {
+padding: 10px 8px;
+border-bottom: 1px solid var(--border);
+font-size: 0.9rem;
+font-variant-numeric: tabular-nums;
+}
+tr.active-row { background: #f8fafc; }
+.item-name { font-weight: 600; color: #0f172a; }
+.item-cat { font-size: 0.75rem; color: var(--muted); }
+.inline-price-input {
+width: 82px;
+text-align: right;
+font-weight: 600;
+padding: 4px 6px;
+border: 1px solid #cbd5e1;
+border-radius: 6px;
+background: #fff;
+}
+.inline-price-input:focus {
+outline: none;
+border-color: var(--primary);
+}
+.qty-box {
+display: inline-flex;
+align-items: center;
+border: 1px solid var(--border);
+border-radius: 8px;
+overflow: hidden;
+background: #fff;
+}
+.qty-btn {
+border: none;
+border-radius: 0;
+padding: 4px 10px;
+font-size: 1rem;
+font-weight: 700;
+background: #f8fafc;
+color: #0f172a;
+cursor: pointer;
+}
+.qty-btn:hover { background: #e2e8f0; }
+.qty-input {
+width: 44px;
+border: none !important;
+text-align: center !important;
+font-weight: 700;
+padding: 4px 2px !important;
+color: #0f172a;
+-moz-appearance: textfield;
+}
+.qty-input::-webkit-outer-spin-button,
+.qty-input::-webkit-inner-spin-button {
+-webkit-appearance: none;
+margin: 0;
+}
+.badge {
+display: inline-block;
+padding: 3px 8px;
+border-radius: 999px;
+font-size: 0.74rem;
+font-weight: 700;
+}
+.badge.retail { background: var(--retail-bg); color: var(--retail-text); }
+.badge.bulk { background: var(--bulk-bg); color: var(--bulk-text); }
+.badge.custom { background: #f3e8ff; color: #6b21a8; }
+.del-btn {
+background: none;
+border: none;
+color: #dc2626;
+font-size: 0.78rem;
+font-weight: 700;
+cursor: pointer;
+margin-left: 6px;
+}
+.profit-cell { font-weight: 700; color: #059669; }
+.zero-cell { color: #94a3b8; }
+.toast {
+position: fixed;
+bottom: 20px;
+right: 20px;
+background: #0f172a;
+color: #fff;
+padding: 10px 16px;
+border-radius: 8px;
+font-size: 0.85rem;
+font-weight: 600;
+opacity: 0;
+pointer-events: none;
+transition: opacity 0.2s ease;
+box-shadow: 0 4px 12px rgba(0,0,0,0.2);
+z-index: 99;
+}
+.toast.show { opacity: 1; }
+
+
+PRESS & PIXEL
+CEBU
+Where Creativity Meets Quality
+
+Copy Quote
+Use Image File
+Reset Quote
+Clear All
+
+Total Units
+0
+0 active items
+
+
+Customer Quote
+₱0.00
+Incl. ₱0 fees
+
+
+50% Downpayment
+₱0.00
+Balance: ₱0.00
+
+
+Production Cost
+₱0.00
+Blanks + consumables
+
+
+Net Profit
+₱0.00
+0.0% gross margin
+Payment Details (Included in Copied Quote)
+Account Name
+
+
+
+GCash Number(s)
+
+
+
+Maya Number
+
+
+
+Turnaround / Notes
+
+
+Production Cost vs. Net Profit by Active Line
+Stacked breakdown across quoted items, layout fee & rush fee (₱)
+Production Cost
+Net Profit
+
+
+Product Quote Lines (Unit Cost & Price are editable)
+
+Add Custom Item Name
+
+
+
+Unit Cost (₱)
+
+
+
+Unit Price (₱)
+
+
+
+Qty
+
+
++ Add Item
+
+Item & Category	Qty	Tier	Unit Cost (₱)	Unit Price (₱)	Line Total	Line Profit
+
+Quote copied to clipboard!
+const INITIAL_PRODUCTS = [
+{ id: 'mug-white', name: 'Yasen White Mug (11oz)', category: 'Mugs', cost: 42.00, defaultQty: 10 },
+{ id: 'mug-inner', name: 'Inner Color Mug (11oz)', category: 'Mugs', cost: 54.00, defaultQty: 0 },
+{ id: 'mug-frosted', name: 'Clear / Frosted Mug (11oz)', category: 'Mugs', cost: 80.00, defaultQty: 0 },
+{ id: 'mug-magic', name: 'Magic Mug Black (Glossy)', category: 'Mugs', cost: 88.00, defaultQty: 0 },
+{ id: 'drifit-white', name: 'Kanvas Dri-Fit White (S–XL)', category: 'Apparel', cost: 71.50, defaultQty: 10 },
+{ id: 'drifit-black', name: 'Kanvas Dri-Fit Black (S–XL)', category: 'Apparel', cost: 78.50, defaultQty: 0 },
+{ id: 'polo-all', name: 'Active Polo All Colors (S–XL)', category: 'Apparel', cost: 211.50, defaultQty: 0 },
+{ id: 'hoodie-all', name: 'Hoodie Jacket All Colors (S–XL)', category: 'Apparel', cost: 407.50, defaultQty: 0 },
+{ id: 'cap-mesh', name: 'Mesh Cap (Single Color)', category: 'Textile & Caps', cost: 62.50, defaultQty: 0 },
+{ id: 'mousepad', name: 'Mouse Pad (3mm)', category: 'Desk & Gifts', cost: 30.50, defaultQty: 0 },
+{ id: 'ref-magnet', name: 'Aluminum Ref Magnet', category: 'Desk & Gifts', cost: 35.50, defaultQty: 0 },
+{ id: 'puzzle-a4', name: 'Puzzle A4 (Cardboard)', category: 'Desk & Gifts', cost: 52.50, defaultQty: 0 },
+{ id: 'plate-8', name: 'Coated Plate 8" with Stand', category: 'Awards & Decor', cost: 107.50, defaultQty: 0 },
+{ id: 'crystal-bl01', name: 'Crystal Frame BL-01 (8")', category: 'Awards & Decor', cost: 152.50, defaultQty: 0 },
+{ id: 'crystal-ty1', name: 'Crystal Plaque TY-1', category: 'Awards & Decor', cost: 432.50, defaultQty: 1 }
+];
+const CATEGORIES = ['All', 'Mugs', 'Apparel', 'Textile & Caps', 'Desk & Gifts', 'Awards & Decor', 'Custom'];
+let products = [];
+let activeCategory = 'All';
+let retailMarkup = 100;
+let bulkMarkup = 65;
+let layoutFee = 0;
+let rushEnabled = false;
+let rushPercent = 25;
+function formatPeso(val) {
+return '₱' + Number(val).toLocaleString('en-PH', {
+minimumFractionDigits: 2,
+maximumFractionDigits: 2
+});
+}
+function calcAutoUnitPrice(cost, isBulk) {
+const markup = isBulk ? bulkMarkup : retailMarkup;
+const raw = cost * (1 + markup / 100);
+return Math.round(raw / 5) * 5;
+}
+function getEffectiveUnitPrice(p) {
+if (p.manualPrice !== null && p.manualPrice !== undefined) {
+return p.manualPrice;
+}
+return calcAutoUnitPrice(p.cost, p.qty >= 10);
+}
+function handleLogoUpload(event) {
+const file = event.target.files;
+if (!file) return;
+const reader = new FileReader();
+reader.onload = function(e) {
+const img = document.getElementById('customLogoImg');
+img.src = e.target.result;
+img.style.display = 'block';
+document.getElementById('defaultLogoSvg').style.display = 'none';
+};
+reader.readAsDataURL(file);
+}
+function init() {
+products = INITIAL_PRODUCTS.map(p => ({
+...p,
+qty: p.defaultQty,
+manualPrice: null,
+isCustom: false
+}));
+bindControls();
+renderTabs();
+render();
+}
+function bindControls() {
+const syncPair = (rangeId, numId, setter) => {
+const rangeEl = document.getElementById(rangeId);
+const numEl = document.getElementById(numId);
+rangeEl.addEventListener('input', () => {
+numEl.value = rangeEl.value;
+setter(parseFloat(rangeEl.value) || 0);
+render();
+});
+numEl.addEventListener('input', () => {
+const val = Math.max(0, parseFloat(numEl.value) || 0);
+rangeEl.value = Math.min(val, parseFloat(rangeEl.max));
+setter(val);
+render();
+});
+};
+syncPair('retailMarkupRange', 'retailMarkupNum', v => { retailMarkup = v; });
+syncPair('bulkMarkupRange', 'bulkMarkupNum', v => { bulkMarkup = v; });
+syncPair('layoutFeeRange', 'layoutFeeNum', v => { layoutFee = v; });
+syncPair('rushPercentRange', 'rushPercentNum', v => { rushPercent = v; });
+}
+function toggleRush() {
+rushEnabled = document.getElementById('rushToggle').checked;
+const box = document.getElementById('rushBox');
+if (rushEnabled) {
+box.classList.add('active');
+} else {
+box.classList.remove('active');
+}
+render();
+}
+function renderTabs() {
+const tabsEl = document.getElementById('categoryTabs');
+tabsEl.innerHTML = CATEGORIES.map(cat => <button class="tab ${cat === activeCategory ? 'active' : ''}" onclick="setCategory('${cat}')">${cat}</button>).join('');
+}
+function setCategory(cat) {
+activeCategory = cat;
+renderTabs();
+render();
+}
+function findProduct(id) {
+return products.find(p => p.id === id);
+}
+function changeQty(id, delta) {
+const p = findProduct(id);
+if (!p) return;
+p.qty = Math.max(0, p.qty + delta);
+render();
+}
+function setQty(id, val) {
+const p = findProduct(id);
+if (!p) return;
+p.qty = Math.max(0, parseInt(val, 10) || 0);
+render();
+}
+function updateUnitCost(id, val) {
+const p = findProduct(id);
+if (!p) return;
+p.cost = Math.max(0, parseFloat(val) || 0);
+render();
+}
+function updateUnitPrice(id, val) {
+const p = findProduct(id);
+if (!p) return;
+const parsed = parseFloat(val);
+p.manualPrice = isNaN(parsed) ? null : Math.max(0, parsed);
+render();
+}
+function addCustomItem() {
+const nameEl = document.getElementById('customName');
+const costEl = document.getElementById('customCost');
+const priceEl = document.getElementById('customPrice');
+const qtyEl = document.getElementById('customQty');
+const name = nameEl.value.trim();
+const cost = Math.max(0, parseFloat(costEl.value) || 0);
+const price = Math.max(0, parseFloat(priceEl.value) || 0);
+const qty = Math.max(1, parseInt(qtyEl.value, 10) || 1);
+if (!name) {
+nameEl.focus();
+return;
+}
+products.unshift({
+id: 'custom-' + Date.now(),
+name: name,
+category: 'Custom',
+cost: cost,
+defaultQty: qty,
+qty: qty,
+manualPrice: price > 0 ? price : null,
+isCustom: true
+});
+nameEl.value = '';
+costEl.value = '';
+priceEl.value = '';
+qtyEl.value = '1';
+render();
+}
+function removeCustomItem(id) {
+products = products.filter(p => p.id !== id);
+render();
+}
+function resetDefaultQuote() {
+products = INITIAL_PRODUCTS.map(p => ({
+...p,
+qty: p.defaultQty,
+manualPrice: null,
+isCustom: false
+}));
+retailMarkup = 100;
+bulkMarkup = 65;
+layoutFee = 0;
+rushEnabled = false;
+rushPercent = 25;
+document.getElementById('retailMarkupRange').value = 100;
+document.getElementById('retailMarkupNum').value = 100;
+document.getElementById('bulkMarkupRange').value = 65;
+document.getElementById('bulkMarkupNum').value = 65;
+document.getElementById('layoutFeeRange').value = 0;
+document.getElementById('layoutFeeNum').value = 0;
+document.getElementById('rushToggle').checked = false;
+document.getElementById('rushPercentRange').value = 25;
+document.getElementById('rushPercentNum').value = 25;
+document.getElementById('rushBox').classList.remove('active');
+render();
+}
+function clearAll() {
+products.forEach(p => { p.qty = 0; });
+layoutFee = 0;
+rushEnabled = false;
+document.getElementById('layoutFeeRange').value = 0;
+document.getElementById('layoutFeeNum').value = 0;
+document.getElementById('rushToggle').checked = false;
+document.getElementById('rushBox').classList.remove('active');
+render();
+}
+function render() {
+document.getElementById('retailMarkupLabel').textContent = retailMarkup + '%';
+document.getElementById('bulkMarkupLabel').textContent = bulkMarkup + '%';
+document.getElementById('layoutFeeLabel').textContent = '₱' + layoutFee.toLocaleString('en-PH');
+let totalUnits = 0;
+let activeCount = 0;
+let totalCost = 0;
+let itemsRevenue = 0;
+const activeLines = [];
+const tbody = document.getElementById('productTableBody');
+tbody.innerHTML = '';
+products.forEach(p => {
+const qty = p.qty || 0;
+const isBulk = qty >= 10;
+const unitPrice = getEffectiveUnitPrice(p);
+const lineCost = p.cost * qty;
+const lineTotal = unitPrice * qty;
+const lineProfit = lineTotal - lineCost;
+if (qty > 0) {
+totalUnits += qty;
+activeCount++;
+totalCost += lineCost;
+itemsRevenue += lineTotal;
+activeLines.push({
+name: ${p.name} (${qty} pcs),
+cost: lineCost,
+profit: lineProfit,
+total: lineTotal
+});
+}
+if (activeCategory === 'All' || p.category === activeCategory) {
+const tr = document.createElement('tr');
+if (qty > 0) tr.className = 'active-row';
+let tierBadge = <span class="badge ${isBulk ? 'bulk' : 'retail'}">${isBulk ? 'Bulk 10+' : 'Retail'}</span>;
+if (p.manualPrice !== null) {
+tierBadge = <span class="badge custom">Custom ₱</span>;
+}
+tr.innerHTML = `
+${tierBadge}
+${formatPeso(lineTotal)}
+${formatPeso(lineProfit)}
+`;
+tbody.appendChild(tr);
+}
+});
+if (layoutFee > 0) {
+activeLines.push({
+name: 'Custom Layout Fee',
+cost: 0,
+profit: layoutFee,
+total: layoutFee
+});
+}
+const subtotalBeforeRush = itemsRevenue + layoutFee;
+const rushFeeAmount = rushEnabled ? Math.round((subtotalBeforeRush * (rushPercent / 100)) / 5) * 5 : 0;
+if (rushEnabled && rushFeeAmount > 0) {
+activeLines.push({
+name: Rush Order Fee (+${rushPercent}%),
+cost: 0,
+profit: rushFeeAmount,
+total: rushFeeAmount
+});
+document.getElementById('rushAmountLabel').textContent = +${rushPercent}% (${formatPeso(rushFeeAmount)});
+} else if (rushEnabled) {
+document.getElementById('rushAmountLabel').textContent = +${rushPercent}% (₱0.00);
+} else {
+document.getElementById('rushAmountLabel').textContent = 'OFF';
+}
+const customerQuote = subtotalBeforeRush + rushFeeAmount;
+const downpayment = customerQuote * 0.5;
+const balance = customerQuote - downpayment;
+const netProfit = customerQuote - totalCost;
+const grossMargin = customerQuote > 0 ? (netProfit / customerQuote) * 100 : 0;
+// Update KPI Cards
+document.getElementById('kpiUnits').textContent = totalUnits;
+document.getElementById('kpiActiveItems').textContent = ${activeCount} active item${activeCount === 1 ? '' : 's'};
+document.getElementById('kpiQuote').textContent = formatPeso(customerQuote);
+let feeNotes = [];
+if (layoutFee > 0) feeNotes.push(₱${layoutFee.toLocaleString('en-PH')} layout);
+if (rushEnabled && rushFeeAmount > 0) feeNotes.push(₱${rushFeeAmount.toLocaleString('en-PH')} rush);
+document.getElementById('kpiQuoteSub').textContent = feeNotes.length ? Incl. ${feeNotes.join(' + ')} : 'No extra fees';
+document.getElementById('kpiDownpayment').textContent = formatPeso(downpayment);
+document.getElementById('kpiBalanceSub').textContent = Balance: ${formatPeso(balance)};
+document.getElementById('kpiCost').textContent = formatPeso(totalCost);
+document.getElementById('kpiProfit').textContent = formatPeso(netProfit);
+document.getElementById('kpiMargin').textContent = ${grossMargin.toFixed(1)}% gross margin;
+renderChart(activeLines);
+}
+function renderChart(lines) {
+const chartEl = document.getElementById('chartContainer');
+if (lines.length === 0) {
+chartEl.innerHTML = <div class="chart-empty">No active quote items or fees. Increase item quantities or add a layout fee to inspect cost and profit.</div>;
+return;
+}
+const maxLineTotal = Math.max(...lines.map(l => l.total), 1);
+chartEl.innerHTML = <div class="chart-rows"> + lines.map(line => {
+const costPct = (line.cost / maxLineTotal) * 100;
+const profitPct = Math.max(0, (line.profit / maxLineTotal) * 100);
+return <div class="chart-row"> <div class="chart-row-top"> <span class="chart-row-name">${line.name}</span> <span class="chart-row-figures"> Cost: ${formatPeso(line.cost)} &nbsp;|&nbsp; <strong>Profit: ${formatPeso(line.profit)}</strong> &nbsp;|&nbsp; Total: ${formatPeso(line.total)} </span> </div> <div class="bar-track" title="Cost: ${formatPeso(line.cost)} | Profit: ${formatPeso(line.profit)}"> <div class="bar-cost" style="width: ${costPct}%"></div> <div class="bar-profit" style="width: ${profitPct}%"></div> </div> </div>;
+}).join('') + </div>;
+}
+function copyCustomerQuote() {
+let lines = [
+'PRESS & PIXEL CEBU',
+'Where Creativity Meets Quality',
+'------------------------',
+'SUBLIMATION ORDER QUOTE:'
+];
+let itemsTotal = 0;
+products.forEach(p => {
+const qty = p.qty || 0;
+if (qty > 0) {
+const unitPrice = getEffectiveUnitPrice(p);
+const lineTotal = unitPrice * qty;
+itemsTotal += lineTotal;
+lines.push(• ${p.name} x${qty} @ ${formatPeso(unitPrice)} = ${formatPeso(lineTotal)});
+}
+});
+if (layoutFee > 0) {
+lines.push(• Custom Layout Fee = ${formatPeso(layoutFee)});
+}
+const subtotal = itemsTotal + layoutFee;
+const rushFeeAmount = rushEnabled ? Math.round((subtotal * (rushPercent / 100)) / 5) * 5 : 0;
+if (rushEnabled && rushFeeAmount > 0) {
+lines.push(• Rush Order Fee (+${rushPercent}%) = ${formatPeso(rushFeeAmount)});
+}
+const total = subtotal + rushFeeAmount;
+if (total === 0) {
+lines.push('No items selected yet.');
+} else {
+const downpayment = total * 0.5;
+const balance = total - downpayment;
+lines.push('------------------------');
+lines.push(TOTAL QUOTE: ${formatPeso(total)});
+lines.push(50% Downpayment Required: ${formatPeso(downpayment)});
+lines.push(50% Balance Upon Completion: ${formatPeso(balance)});
+if (document.getElementById('includePaymentToggle').checked) {
+const acctName = document.getElementById('payAccountName').value.trim();
+const gcash = document.getElementById('payGcash').value.trim();
+const maya = document.getElementById('payMaya').value.trim();
+const notes = document.getElementById('payNotes').value.trim();
+lines.push('------------------------');
+lines.push('PAYMENT DETAILS:');
+if (acctName) lines.push(Account Name: ${acctName});
+if (gcash) lines.push(GCash: ${gcash});
+if (maya) lines.push(Maya: ${maya});
+if (notes) lines.push(Lead Time: ${notes});
+}
+}
+navigator.clipboard.writeText(lines.join('\n')).then(() => {
+const toast = document.getElementById('toast');
+toast.classList.add('show');
+setTimeout(() => toast.classList.remove('show'), 2200);
+});
+}
+init();
+
+<FollowUp>
+Would you like to **save/export quotes directly into your order tracker** (CSV/Excel format) or add a **print/PDF receipt view** so you can send formatted PDF invoices to clients?
+</FollowUp>
+Try without personalization
+Yes both please
+2:27 PM
+I have upgraded your Press & Pixel Cebu Sublimation Quote Calculator to include both Excel/CSV Order Tracker Export and a Client PDF Invoice / Receipt View—all inside one offline-ready HTML file.
+
+What’s Added & Updated:
+
+• Client Details & Quote Number Bar: Enter the Customer Name, Contact / Messenger, Order Date, and auto-generated Quote / Invoice # so every invoice and Excel export is properly labeled.
+• Save & Export to Excel/CSV (Export CSV + Saved Log):
+	• Click Save to Tracker to log the order directly inside the app (saved automatically in your browser so you don't lose quotes between sessions).
+	• Click Export Excel (.csv) to download a clean spreadsheet matching your order tracker columns (Quote #, Order Date, Customer Name, Contact, Items Summary, Total Units, Production Cost, Total Order Amount, 50% Downpayment, 50% Balance, Net Profit, Status).
+• Print / Save PDF Invoice (Print / PDF Invoice):
+	• Opens a clean, client-ready Press & Pixel Cebu Invoice & Receipt layout with your logo, customer details, itemized pricing, 50% Downpayment, 50% Balance, and your GCash / Maya payment instructions.
+	• Uses @media print styling so clicking Print / Save PDF hides all calculator buttons and saves a crisp PDF receipt straight from Chrome on Android or PC.
+
+How to Use It:
+
+1. Tap Copy at the top right of the code box below.
+2. Save it in your Text Editor as press-and-pixel-calculator.html and open it in Chrome.
+3. Fill in your customer's name, select their items, and click Print / PDF Invoice (choose Save as PDF) or Save to Tracker -> Export Excel (.csv).
+html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Press & Pixel Cebu — Quote Calculator, Invoice & Order Tracker</title>
+<style>
+  :root {
+    --bg: #f4f6f9;
+    --card: #ffffff;
+    --text: #1e293b;
+    --muted: #64748b;
+    --border: #e2e8f0;
+    --primary: #2563eb;
+    --primary-hover: #1d4ed8;
+    --cost-color: #64748b;
+    --profit-color: #10b981;
+    --dp-color: #7c3aed;
+    --rush-color: #ea580c;
+    --bulk-bg: #dbeafe;
+    --bulk-text: #1e40af;
+    --retail-bg: #f1f5f9;
+    --retail-text: #475569;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.5;
+    padding: 16px;
+  }
+
+  .container {
+    max-width: 1200px;
+    margin: 0 auto;
+  }
+
+  /* Brand Banner Header */
+  .brand-banner {
+    background: linear-gradient(125deg, #0b113a 0%, #1e1b6b 42%, #7e1d7a 78%, #ea580c 100%);
+    border-radius: 14px;
+    padding: 18px 24px;
+    margin-bottom: 18px;
+    color: #ffffff;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+    box-shadow: 0 6px 18px rgba(15, 23, 42, 0.16);
+  }
+
+  .brand-left {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+
+  .brand-logo-svg {
+    width: 64px;
+    height: 64px;
+    flex-shrink: 0;
+    filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.35));
+  }
+
+  .brand-custom-img {
+    max-height: 68px;
+    border-radius: 8px;
+    display: none;
+  }
+
+  .brand-text-wrap h1 {
+    font-size: 1.65rem;
+    font-weight: 900;
+    letter-spacing: 0.04em;
+    line-height: 1.1;
+    text-shadow: 0 2px 8px rgba(0,0,0,0.4);
+  }
+
+  .brand-cebu {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 0.85rem;
+    font-weight: 700;
+    letter-spacing: 0.25em;
+    margin: 4px 0;
+    color: #f8fafc;
+  }
+
+  .brand-cebu::before,
+  .brand-cebu::after {
+    content: "";
+    height: 1.5px;
+    width: 38px;
+    background: rgba(255, 255, 255, 0.75);
+  }
+
+  .brand-tagline {
+    font-size: 0.74rem;
+    font-weight: 600;
+    letter-spacing: 0.16em;
+    color: #e2e8f0;
+    text-transform: uppercase;
+  }
+
+  .header-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .banner-btn {
+    cursor: pointer;
+    font-family: inherit;
+    font-size: 0.82rem;
+    font-weight: 600;
+    border-radius: 8px;
+    padding: 8px 12px;
+    border: 1px solid rgba(255,255,255,0.28);
+    background: rgba(255,255,255,0.14);
+    color: #ffffff;
+    backdrop-filter: blur(6px);
+    transition: all 0.15s ease;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .banner-btn:hover { background: rgba(255,255,255,0.24); }
+  .banner-btn.btn-copy { background: #10b981; border-color: #10b981; }
+  .banner-btn.btn-copy:hover { background: #059669; }
+  .banner-btn.btn-pdf { background: #2563eb; border-color: #60a5fa; }
+  .banner-btn.btn-pdf:hover { background: #1d4ed8; }
+  .banner-btn.btn-save { background: #7c3aed; border-color: #a78bfa; }
+  .banner-btn.btn-save:hover { background: #6d28d9; }
+  .banner-btn.btn-clear { background: rgba(220, 38, 38, 0.78); border-color: rgba(254, 202, 202, 0.4); }
+  .banner-btn.btn-clear:hover { background: rgba(220, 38, 38, 0.94); }
+
+  /* Card Panels */
+  .card-panel {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px;
+    margin-bottom: 18px;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.03);
+  }
+
+  .panel-header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+
+  .panel-header h2 {
+    font-size: 1rem;
+    font-weight: 700;
+    color: #0f172a;
+  }
+
+  /* Customer Info Grid */
+  .customer-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 12px;
+  }
+
+  .field-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .field-stack span {
+    font-size: 0.75rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  input[type="number"], input[type="text"], input[type="date"], select {
+    padding: 7px 9px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    font-size: 0.88rem;
+    font-family: inherit;
+    color: var(--text);
+    background: #fff;
+  }
+
+  /* KPI Summary Cards */
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 14px;
+    margin-bottom: 18px;
+  }
+
+  .kpi-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 15px 16px;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.03);
+  }
+
+  .kpi-label {
+    font-size: 0.76rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+  }
+
+  .kpi-value {
+    font-size: 1.5rem;
+    font-weight: 800;
+    margin: 4px 0;
+    color: #0f172a;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .kpi-card.quote .kpi-value { color: var(--primary); }
+  .kpi-card.downpayment { border-left: 4px solid var(--dp-color); }
+  .kpi-card.downpayment .kpi-value { color: var(--dp-color); }
+  .kpi-card.profit .kpi-value { color: #059669; }
+
+  .kpi-sub {
+    font-size: 0.79rem;
+    color: var(--muted);
+  }
+
+  /* Controls & Rush Fee Grid */
+  .controls-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(225px, 1fr));
+    gap: 18px;
+  }
+
+  .control-group label {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 0.86rem;
+    font-weight: 600;
+    margin-bottom: 6px;
+  }
+
+  .control-inputs {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  input[type="range"] {
+    flex: 1;
+    accent-color: var(--primary);
+  }
+
+  .control-inputs input[type="number"] {
+    width: 78px;
+    font-weight: 600;
+    text-align: right;
+  }
+
+  .rush-box {
+    background: #fff7ed;
+    border: 1px solid #fed7aa;
+    border-radius: 10px;
+    padding: 10px 12px;
+  }
+
+  .rush-box.active {
+    background: #ffedd5;
+    border-color: #fb923c;
+  }
+
+  .switch-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+  }
+
+  .switch-wrap input {
+    width: 17px;
+    height: 17px;
+    accent-color: var(--rush-color);
+    cursor: pointer;
+  }
+
+  /* Chart Section */
+  .legend {
+    display: flex;
+    gap: 16px;
+    font-size: 0.82rem;
+    font-weight: 600;
+  }
+
+  .legend-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .dot {
+    width: 12px;
+    height: 12px;
+    border-radius: 3px;
+    display: inline-block;
+  }
+
+  .dot.cost { background: var(--cost-color); }
+  .dot.profit { background: var(--profit-color); }
+
+  .chart-empty {
+    text-align: center;
+    padding: 24px 16px;
+    color: var(--muted);
+    background: #f8fafc;
+    border-radius: 8px;
+    border: 1px dashed var(--border);
+    font-size: 0.9rem;
+  }
+
+  .chart-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .chart-row {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .chart-row-top {
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px;
+    font-size: 0.85rem;
+  }
+
+  .chart-row-name { font-weight: 600; }
+  .chart-row-figures { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .chart-row-figures strong { color: #059669; }
+
+  .bar-track {
+    width: 100%;
+    height: 22px;
+    background: #f1f5f9;
+    border-radius: 6px;
+    overflow: hidden;
+    display: flex;
+  }
+
+  .bar-cost {
+    background: var(--cost-color);
+    height: 100%;
+    transition: width 0.25s ease;
+  }
+
+  .bar-profit {
+    background: var(--profit-color);
+    height: 100%;
+    transition: width 0.25s ease;
+  }
+
+  /* Custom Item Creator */
+  .custom-item-bar {
+    background: #f8fafc;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px;
+    margin-bottom: 16px;
+    display: grid;
+    grid-template-columns: 2fr 1fr 1fr 0.8fr auto;
+    gap: 10px;
+    align-items: end;
+  }
+
+  @media (max-width: 780px) {
+    .custom-item-bar { grid-template-columns: 1fr 1fr; }
+    .custom-item-bar .full-span { grid-column: span 2; }
+  }
+
+  .btn-action {
+    background: var(--primary);
+    color: #fff;
+    border: none;
+    border-radius: 8px;
+    padding: 8px 14px;
+    font-weight: 600;
+    font-size: 0.84rem;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .btn-action:hover { background: var(--primary-hover); }
+  .btn-action.green { background: #059669; }
+  .btn-action.green:hover { background: #047857; }
+  .btn-action.outline {
+    background: #fff;
+    color: var(--text);
+    border: 1px solid var(--border);
+  }
+  .btn-action.outline:hover { background: #f1f5f9; }
+
+  /* Tabs & Tables */
+  .tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .tab {
+    padding: 6px 12px;
+    border-radius: 999px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    border: 1px solid var(--border);
+    background: #f8fafc;
+    color: var(--muted);
+    cursor: pointer;
+  }
+
+  .tab:hover { background: #e2e8f0; color: #0f172a; }
+
+  .tab.active {
+    background: #0f172a;
+    color: #fff;
+    border-color: #0f172a;
+  }
+
+  .table-wrap { overflow-x: auto; }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    min-width: 780px;
+  }
+
+  th {
+    text-align: left;
+    font-size: 0.76rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+    padding: 10px 8px;
+    border-bottom: 2px solid var(--border);
+  }
+
+  th.num, td.num { text-align: right; }
+  th.center, td.center { text-align: center; }
+
+  td {
+    padding: 10px 8px;
+    border-bottom: 1px solid var(--border);
+    font-size: 0.9rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  tr.active-row { background: #f8fafc; }
+
+Use code with caution.
+.item-name { font-weight: 600; color: #0f172a; }
+.item-cat { font-size: 0.75rem; color: var(--muted); }
+.inline-price-input {
+width: 82px;
+text-align: right;
+font-weight: 600;
+padding: 4px 6px;
+border: 1px solid #cbd5e1;
+border-radius: 6px;
+background: #fff;
+}
+.qty-box {
+display: inline-flex;
+align-items: center;
+border: 1px solid var(--border);
+border-radius: 8px;
+overflow: hidden;
+background: #fff;
+}
+.qty-btn {
+border: none;
+border-radius: 0;
+padding: 4px 10px;
+font-size: 1rem;
+font-weight: 700;
+background: #f8fafc;
+color: #0f172a;
+cursor: pointer;
+}
+.qty-btn:hover { background: #e2e8f0; }
+.qty-input {
+width: 44px;
+border: none !important;
+text-align: center !important;
+font-weight: 700;
+padding: 4px 2px !important;
+color: #0f172a;
+-moz-appearance: textfield;
+}
+.qty-input::-webkit-outer-spin-button,
+.qty-input::-webkit-inner-spin-button {
+-webkit-appearance: none;
+margin: 0;
+}
+.badge {
+display: inline-block;
+padding: 3px 8px;
+border-radius: 999px;
+font-size: 0.74rem;
+font-weight: 700;
+}
+.badge.retail { background: var(--retail-bg); color: var(--retail-text); }
+.badge.bulk { background: var(--bulk-bg); color: var(--bulk-text); }
+.badge.custom { background: #f3e8ff; color: #6b21a8; }
+.del-btn {
+background: none;
+border: none;
+color: #dc2626;
+font-size: 0.8rem;
+font-weight: 700;
+cursor: pointer;
+margin-left: 6px;
+}
+.profit-cell { font-weight: 700; color: #059669; }
+.zero-cell { color: #94a3b8; }
+/* PDF / Print Receipt Modal */
+.modal-backdrop {
+position: fixed;
+inset: 0;
+background: rgba(15, 23, 42, 0.65);
+display: none;
+justify-content: center;
+align-items: flex-start;
+padding: 20px 12px;
+overflow-y: auto;
+z-index: 1000;
+}
+.modal-backdrop.open { display: flex; }
+.invoice-sheet {
+background: #ffffff;
+width: 100%;
+max-width: 760px;
+border-radius: 12px;
+padding: 28px;
+box-shadow: 0 20px 40px rgba(0,0,0,0.25);
+color: #0f172a;
+}
+.invoice-toolbar {
+display: flex;
+justify-content: space-between;
+align-items: center;
+gap: 10px;
+padding-bottom: 16px;
+margin-bottom: 20px;
+border-bottom: 1px dashed var(--border);
+}
+.inv-header {
+background: linear-gradient(125deg, #0b113a 0%, #1e1b6b 45%, #7e1d7a 80%, #ea580c 100%);
+color: #fff;
+padding: 20px 24px;
+border-radius: 10px;
+display: flex;
+justify-content: space-between;
+align-items: center;
+margin-bottom: 20px;
+-webkit-print-color-adjust: exact;
+print-color-adjust: exact;
+}
+.inv-meta-grid {
+display: grid;
+grid-template-columns: 1fr 1fr;
+gap: 16px;
+margin-bottom: 20px;
+font-size: 0.9rem;
+}
+.inv-box {
+background: #f8fafc;
+border: 1px solid var(--border);
+border-radius: 8px;
+padding: 12px 14px;
+-webkit-print-color-adjust: exact;
+print-color-adjust: exact;
+}
+.inv-box h4 {
+font-size: 0.74rem;
+text-transform: uppercase;
+color: var(--muted);
+margin-bottom: 4px;
+letter-spacing: 0.05em;
+}
+.inv-table {
+width: 100%;
+min-width: 0;
+border-collapse: collapse;
+margin-bottom: 18px;
+}
+.inv-table th {
+background: #f1f5f9;
+color: #334155;
+padding: 9px 10px;
+border-bottom: 2px solid #cbd5e1;
+-webkit-print-color-adjust: exact;
+print-color-adjust: exact;
+}
+.inv-table td {
+padding: 9px 10px;
+border-bottom: 1px solid #e2e8f0;
+}
+.inv-totals {
+margin-left: auto;
+width: 100%;
+max-width: 340px;
+font-size: 0.92rem;
+}
+.inv-total-row {
+display: flex;
+justify-content: space-between;
+padding: 6px 0;
+}
+.inv-total-row.grand {
+font-size: 1.15rem;
+font-weight: 800;
+border-top: 2px solid #0f172a;
+border-bottom: 2px solid #0f172a;
+padding: 8px 0;
+margin: 4px 0;
+}
+.inv-total-row.dp {
+color: #6d28d9;
+font-weight: 700;
+}
+.inv-footer {
+margin-top: 22px;
+padding-top: 14px;
+border-top: 1px solid var(--border);
+display: grid;
+grid-template-columns: 1.2fr 1fr;
+gap: 16px;
+font-size: 0.85rem;
+}
+.toast {
+position: fixed;
+bottom: 20px;
+right: 20px;
+background: #0f172a;
+color: #fff;
+padding: 10px 16px;
+border-radius: 8px;
+font-size: 0.85rem;
+font-weight: 600;
+opacity: 0;
+pointer-events: none;
+transition: opacity 0.2s ease;
+box-shadow: 0 4px 12px rgba(0,0,0,0.2);
+z-index: 2000;
+}
+.toast.show { opacity: 1; }
+/* Print Styles for Clean PDF Receipt */
+@media print {
+body {
+background: #fff;
+padding: 0;
+}
+.no-print {
+display: none !important;
+}
+.modal-backdrop {
+position: static;
+background: none;
+padding: 0;
+display: block !important;
+}
+.invoice-sheet {
+box-shadow: none;
+max-width: 100%;
+padding: 0;
+}
+.invoice-toolbar {
+display: none !important;
+}
+}
+
+
+PRESS & PIXEL
+CEBU
+Where Creativity Meets Quality
+
+Copy Quote
+PDF Receipt / Invoice
+Save to Tracker
+Logo Image
+Reset
+Clear
+
+Customer & Invoice Details
+Auto-fills your PDF Invoice & Excel Order Tracker
+
+
+
+Quote / Invoice #
+
+
+
+Order Date
+
+
+
+Customer Name
+
+
+
+Contact / Messenger / Viber
+
+
+
+Payment Status
+
+Quoted (Pending DP)
+50% DP Paid — In Production
+Fully Paid — Completed
+
+
+Total Units
+0
+0 active items
+
+
+Customer Quote
+₱0.00
+Incl. ₱0 fees
+
+
+50% Downpayment
+₱0.00
+Balance: ₱0.00
+
+
+Production Cost
+₱0.00
+Blanks + consumables
+
+
+Net Profit
+₱0.00
+0.0% gross margin
+Payment Details (Shown on PDF Invoice & Copied Quote)
+Account Name
+
+
+
+GCash Number(s)
+
+
+
+Maya Number
+
+
+
+Turnaround / Notes
+
+
+Production Cost vs. Net Profit by Active Line
+Stacked breakdown across quoted items, layout fee & rush fee (₱)
+Production Cost
+Net Profit
+
+
+Product Quote Lines (Unit Cost & Price are editable)
+
+Add Custom Item Name
+
+
+
+Unit Cost (₱)
+
+
+
+Unit Price (₱)
+
+
+
+Qty
+
+
++ Add Item
+
+Item & Category	Qty	Tier	Unit Cost (₱)	Unit Price (₱)	Line Total	Line Profit
+
+Saved Quotes & Excel Order Tracker Log
+Click "Save to Tracker" above to log quotes here, then export to Excel (.csv)
+Export Excel (.csv)
+Clear Log
+
+
+
+Client Invoice / Receipt Preview
+
+Print / Save as PDF
+Close
+
+Copied to clipboard!
+const INITIAL_PRODUCTS = [
+{ id: 'mug-white', name: 'Yasen White Mug (11oz)', category: 'Mugs', cost: 42.00, defaultQty: 10 },
+{ id: 'mug-inner', name: 'Inner Color Mug (11oz)', category: 'Mugs', cost: 54.00, defaultQty: 0 },
+{ id: 'mug-frosted', name: 'Clear / Frosted Mug (11oz)', category: 'Mugs', cost: 80.00, defaultQty: 0 },
+{ id: 'mug-magic', name: 'Magic Mug Black (Glossy)', category: 'Mugs', cost: 88.00, defaultQty: 0 },
+{ id: 'drifit-white', name: 'Kanvas Dri-Fit White (S–XL)', category: 'Apparel', cost: 71.50, defaultQty: 10 },
+{ id: 'drifit-black', name: 'Kanvas Dri-Fit Black (S–XL)', category: 'Apparel', cost: 78.50, defaultQty: 0 },
+{ id: 'polo-all', name: 'Active Polo All Colors (S–XL)', category: 'Apparel', cost: 211.50, defaultQty: 0 },
+{ id: 'hoodie-all', name: 'Hoodie Jacket All Colors (S–XL)', category: 'Apparel', cost: 407.50, defaultQty: 0 },
+{ id: 'cap-mesh', name: 'Mesh Cap (Single Color)', category: 'Textile & Caps', cost: 62.50, defaultQty: 0 },
+{ id: 'mousepad', name: 'Mouse Pad (3mm)', category: 'Desk & Gifts', cost: 30.50, defaultQty: 0 },
+{ id: 'ref-magnet', name: 'Aluminum Ref Magnet', category: 'Desk & Gifts', cost: 35.50, defaultQty: 0 },
+{ id: 'puzzle-a4', name: 'Puzzle A4 (Cardboard)', category: 'Desk & Gifts', cost: 52.50, defaultQty: 0 },
+{ id: 'plate-8', name: 'Coated Plate 8" with Stand', category: 'Awards & Decor', cost: 107.50, defaultQty: 0 },
+{ id: 'crystal-bl01', name: 'Crystal Frame BL-01 (8")', category: 'Awards & Decor', cost: 152.50, defaultQty: 0 },
+{ id: 'crystal-ty1', name: 'Crystal Plaque TY-1', category: 'Awards & Decor', cost: 432.50, defaultQty: 1 }
+];
+const CATEGORIES = ['All', 'Mugs', 'Apparel', 'Textile & Caps', 'Desk & Gifts', 'Awards & Decor', 'Custom'];
+const STORAGE_KEY = 'press_and_pixel_saved_quotes_v1';
+let products = [];
+let activeCategory = 'All';
+let retailMarkup = 100;
+let bulkMarkup = 65;
+let layoutFee = 0;
+let rushEnabled = false;
+let rushPercent = 25;
+let customLogoDataUrl = null;
+let savedOrders = [];
+function showToast(msg) {
+const toast = document.getElementById('toast');
+toast.textContent = msg;
+toast.classList.add('show');
+setTimeout(() => toast.classList.remove('show'), 2400);
+}
+function formatPeso(val) {
+return '₱' + Number(val).toLocaleString('en-PH', {
+minimumFractionDigits: 2,
+maximumFractionDigits: 2
+});
+}
+function generateQuoteNumber() {
+const now = new Date();
+const y = now.getFullYear();
+const m = String(now.getMonth() + 1).padStart(2, '0');
+const d = String(now.getDate()).padStart(2, '0');
+const rand = Math.floor(100 + Math.random() * 900);
+return PP-${y}${m}${d}-${rand};
+}
+function calcAutoUnitPrice(cost, isBulk) {
+const markup = isBulk ? bulkMarkup : retailMarkup;
+const raw = cost * (1 + markup / 100);
+return Math.round(raw / 5) * 5;
+}
+function getEffectiveUnitPrice(p) {
+if (p.manualPrice !== null && p.manualPrice !== undefined) {
+return p.manualPrice;
+}
+return calcAutoUnitPrice(p.cost, p.qty >= 10);
+}
+function handleLogoUpload(event) {
+const file = event.target.files;
+if (!file) return;
+const reader = new FileReader();
+reader.onload = function(e) {
+customLogoDataUrl = e.target.result;
+const img = document.getElementById('customLogoImg');
+img.src = customLogoDataUrl;
+img.style.display = 'block';
+document.getElementById('defaultLogoSvg').style.display = 'none';
+};
+reader.readAsDataURL(file);
+}
+function init() {
+document.getElementById('quoteNumber').value = generateQuoteNumber();
+document.getElementById('orderDate').value = new Date().toISOString().split('T');
+try {
+const raw = localStorage.getItem(STORAGE_KEY);
+if (raw) savedOrders = JSON.parse(raw);
+} catch (e) {
+savedOrders = [];
+}
+products = INITIAL_PRODUCTS.map(p => ({
+...p,
+qty: p.defaultQty,
+manualPrice: null,
+isCustom: false
+}));
+bindControls();
+renderTabs();
+render();
+renderSavedOrders();
+}
+function bindControls() {
+const syncPair = (rangeId, numId, setter) => {
+const rangeEl = document.getElementById(rangeId);
+const numEl = document.getElementById(numId);
+rangeEl.addEventListener('input', () => {
+numEl.value = rangeEl.value;
+setter(parseFloat(rangeEl.value) || 0);
+render();
+});
+numEl.addEventListener('input', () => {
+const val = Math.max(0, parseFloat(numEl.value) || 0);
+rangeEl.value = Math.min(val, parseFloat(rangeEl.max));
+setter(val);
+render();
+});
+};
+syncPair('retailMarkupRange', 'retailMarkupNum', v => { retailMarkup = v; });
+syncPair('bulkMarkupRange', 'bulkMarkupNum', v => { bulkMarkup = v; });
+syncPair('layoutFeeRange', 'layoutFeeNum', v => { layoutFee = v; });
+syncPair('rushPercentRange', 'rushPercentNum', v => { rushPercent = v; });
+}
+function toggleRush() {
+rushEnabled = document.getElementById('rushToggle').checked;
+const box = document.getElementById('rushBox');
+box.classList.toggle('active', rushEnabled);
+render();
+}
+function renderTabs() {
+const tabsEl = document.getElementById('categoryTabs');
+tabsEl.innerHTML = CATEGORIES.map(cat => <button class="tab ${cat === activeCategory ? 'active' : ''}" onclick="setCategory('${cat}')">${cat}</button>).join('');
+}
+function setCategory(cat) {
+activeCategory = cat;
+renderTabs();
+render();
+}
+function findProduct(id) {
+return products.find(p => p.id === id);
+}
+function changeQty(id, delta) {
+const p = findProduct(id);
+if (!p) return;
+p.qty = Math.max(0, p.qty + delta);
+render();
+}
+function setQty(id, val) {
+const p = findProduct(id);
+if (!p) return;
+p.qty = Math.max(0, parseInt(val, 10) || 0);
+render();
+}
+function updateUnitCost(id, val) {
+const p = findProduct(id);
+if (!p) return;
+p.cost = Math.max(0, parseFloat(val) || 0);
+render();
+}
+function updateUnitPrice(id, val) {
+const p = findProduct(id);
+if (!p) return;
+const parsed = parseFloat(val);
+p.manualPrice = isNaN(parsed) ? null : Math.max(0, parsed);
+render();
+}
+function addCustomItem() {
+const nameEl = document.getElementById('customName');
+const costEl = document.getElementById('customCost');
+const priceEl = document.getElementById('customPrice');
+const qtyEl = document.getElementById('customQty');
+const name = nameEl.value.trim();
+const cost = Math.max(0, parseFloat(costEl.value) || 0);
+const price = Math.max(0, parseFloat(priceEl.value) || 0);
+const qty = Math.max(1, parseInt(qtyEl.value, 10) || 1);
+if (!name) {
+nameEl.focus();
+return;
+}
+products.unshift({
+id: 'custom-' + Date.now(),
+name: name,
+category: 'Custom',
+cost: cost,
+defaultQty: qty,
+qty: qty,
+manualPrice: price > 0 ? price : null,
+isCustom: true
+});
+nameEl.value = '';
+costEl.value = '';
+priceEl.value = '';
+qtyEl.value = '1';
+render();
+}
+function removeCustomItem(id) {
+products = products.filter(p => p.id !== id);
+render();
+}
+function resetDefaultQuote() {
+document.getElementById('quoteNumber').value = generateQuoteNumber();
+products = INITIAL_PRODUCTS.map(p => ({
+...p,
+qty: p.defaultQty,
+manualPrice: null,
+isCustom: false
+}));
+retailMarkup = 100;
+bulkMarkup = 65;
+layoutFee = 0;
+rushEnabled = false;
+rushPercent = 25;
+document.getElementById('retailMarkupRange').value = 100;
+document.getElementById('retailMarkupNum').value = 100;
+document.getElementById('bulkMarkupRange').value = 65;
+document.getElementById('bulkMarkupNum').value = 65;
+document.getElementById('layoutFeeRange').value = 0;
+document.getElementById('layoutFeeNum').value = 0;
+document.getElementById('rushToggle').checked = false;
+document.getElementById('rushPercentRange').value = 25;
+document.getElementById('rushPercentNum').value = 25;
+document.getElementById('rushBox').classList.remove('active');
+render();
+}
+function clearAll() {
+document.getElementById('quoteNumber').value = generateQuoteNumber();
+products.forEach(p => { p.qty = 0; });
+layoutFee = 0;
+rushEnabled = false;
+document.getElementById('layoutFeeRange').value = 0;
+document.getElementById('layoutFeeNum').value = 0;
+document.getElementById('rushToggle').checked = false;
+document.getElementById('rushBox').classList.remove('active');
+render();
+}
+function getQuoteSnapshot() {
+let totalUnits = 0;
+let activeCount = 0;
+let totalCost = 0;
+let itemsRevenue = 0;
+const itemLines = [];
+const chartLines = [];
+products.forEach(p => {
+const qty = p.qty || 0;
+if (qty > 0) {
+const unitPrice = getEffectiveUnitPrice(p);
+const lineCost = p.cost * qty;
+const lineTotal = unitPrice * qty;
+const lineProfit = lineTotal - lineCost;
+totalUnits += qty;
+activeCount++;
+totalCost += lineCost;
+itemsRevenue += lineTotal;
+itemLines.push({
+name: p.name,
+category: p.category,
+qty,
+unitCost: p.cost,
+unitPrice,
+lineCost,
+lineTotal,
+lineProfit
+});
+chartLines.push({
+name: ${p.name} (${qty} pcs),
+cost: lineCost,
+profit: lineProfit,
+total: lineTotal
+});
+}
+});
+if (layoutFee > 0) {
+chartLines.push({
+name: 'Custom Layout Fee',
+cost: 0,
+profit: layoutFee,
+total: layoutFee
+});
+}
+const subtotal = itemsRevenue + layoutFee;
+const rushFeeAmount = rushEnabled ? Math.round((subtotal * (rushPercent / 100)) / 5) * 5 : 0;
+if (rushEnabled && rushFeeAmount > 0) {
+chartLines.push({
+name: Rush Order Fee (+${rushPercent}%),
+cost: 0,
+profit: rushFeeAmount,
+total: rushFeeAmount
+});
+}
+const customerQuote = subtotal + rushFeeAmount;
+const downpayment = customerQuote * 0.5;
+const balance = customerQuote - downpayment;
+const netProfit = customerQuote - totalCost;
+const grossMargin = customerQuote > 0 ? (netProfit / customerQuote) * 100 : 0;
+return {
+quoteNumber: document.getElementById('quoteNumber').value.trim() || generateQuoteNumber(),
+orderDate: document.getElementById('orderDate').value || new Date().toISOString().split('T'),
+customerName: document.getElementById('customerName').value.trim() || 'Walk-in / Online Client',
+customerContact: document.getElementById('customerContact').value.trim() || '—',
+status: document.getElementById('orderStatus').value,
+totalUnits,
+activeCount,
+totalCost,
+itemsRevenue,
+layoutFee,
+rushEnabled,
+rushPercent,
+rushFeeAmount,
+customerQuote,
+downpayment,
+balance,
+netProfit,
+grossMargin,
+itemLines,
+chartLines
+};
+}
+function render() {
+document.getElementById('retailMarkupLabel').textContent = retailMarkup + '%';
+document.getElementById('bulkMarkupLabel').textContent = bulkMarkup + '%';
+document.getElementById('layoutFeeLabel').textContent = '₱' + layoutFee.toLocaleString('en-PH');
+const tbody = document.getElementById('productTableBody');
+tbody.innerHTML = '';
+products.forEach(p => {
+const qty = p.qty || 0;
+const isBulk = qty >= 10;
+const unitPrice = getEffectiveUnitPrice(p);
+const lineCost = p.cost * qty;
+const lineTotal = unitPrice * qty;
+const lineProfit = lineTotal - lineCost;
+if (activeCategory === 'All' || p.category === activeCategory) {
+const tr = document.createElement('tr');
+if (qty > 0) tr.className = 'active-row';
+let tierBadge = <span class="badge ${isBulk ? 'bulk' : 'retail'}">${isBulk ? 'Bulk 10+' : 'Retail'}</span>;
+if (p.manualPrice !== null) {
+tierBadge = <span class="badge custom">Custom ₱</span>;
+}
+tr.innerHTML = `
+${tierBadge}
+${formatPeso(lineTotal)}
+${formatPeso(lineProfit)}
+`;
+tbody.appendChild(tr);
+}
+});
+const snap = getQuoteSnapshot();
+if (snap.rushEnabled && snap.rushFeeAmount > 0) {
+document.getElementById('rushAmountLabel').textContent = +${snap.rushPercent}% (${formatPeso(snap.rushFeeAmount)});
+} else if (snap.rushEnabled) {
+document.getElementById('rushAmountLabel').textContent = +${snap.rushPercent}% (₱0.00);
+} else {
+document.getElementById('rushAmountLabel').textContent = 'OFF';
+}
+document.getElementById('kpiUnits').textContent = snap.totalUnits;
+document.getElementById('kpiActiveItems').textContent = ${snap.activeCount} active item${snap.activeCount === 1 ? '' : 's'};
+document.getElementById('kpiQuote').textContent = formatPeso(snap.customerQuote);
+let feeNotes = [];
+if (snap.layoutFee > 0) feeNotes.push(₱${snap.layoutFee.toLocaleString('en-PH')} layout);
+if (snap.rushEnabled && snap.rushFeeAmount > 0) feeNotes.push(₱${snap.rushFeeAmount.toLocaleString('en-PH')} rush);
+document.getElementById('kpiQuoteSub').textContent = feeNotes.length ? Incl. ${feeNotes.join(' + ')} : 'No extra fees';
+document.getElementById('kpiDownpayment').textContent = formatPeso(snap.downpayment);
+document.getElementById('kpiBalanceSub').textContent = Balance: ${formatPeso(snap.balance)};
+document.getElementById('kpiCost').textContent = formatPeso(snap.totalCost);
+document.getElementById('kpiProfit').textContent = formatPeso(snap.netProfit);
+document.getElementById('kpiMargin').textContent = ${snap.grossMargin.toFixed(1)}% gross margin;
+renderChart(snap.chartLines);
+}
+function renderChart(lines) {
+const chartEl = document.getElementById('chartContainer');
+if (lines.length === 0) {
+chartEl.innerHTML = <div class="chart-empty">No active quote items or fees. Increase item quantities or add a layout fee to inspect cost and profit.</div>;
+return;
+}
+const maxLineTotal = Math.max(...lines.map(l => l.total), 1);
+chartEl.innerHTML = <div class="chart-rows"> + lines.map(line => {
+const costPct = (line.cost / maxLineTotal) * 100;
+const profitPct = Math.max(0, (line.profit / maxLineTotal) * 100);
+return <div class="chart-row"> <div class="chart-row-top"> <span class="chart-row-name">${line.name}</span> <span class="chart-row-figures"> Cost: ${formatPeso(line.cost)} &nbsp;|&nbsp; <strong>Profit: ${formatPeso(line.profit)}</strong> &nbsp;|&nbsp; Total: ${formatPeso(line.total)} </span> </div> <div class="bar-track"> <div class="bar-cost" style="width: ${costPct}%"></div> <div class="bar-profit" style="width: ${profitPct}%"></div> </div> </div>;
+}).join('') + </div>;
+}
+function copyCustomerQuote() {
+const snap = getQuoteSnapshot();
+let lines = [
+'PRESS & PIXEL CEBU',
+'Where Creativity Meets Quality',
+'------------------------',
+QUOTE #: ${snap.quoteNumber},
+DATE: ${snap.orderDate}
+];
+if (snap.customerName !== 'Walk-in / Online Client') {
+lines.push(CLIENT: ${snap.customerName});
+}
+lines.push('------------------------');
+lines.push('ORDER DETAILS:');
+snap.itemLines.forEach(item => {
+lines.push(• ${item.name} x${item.qty} @ ${formatPeso(item.unitPrice)} = ${formatPeso(item.lineTotal)});
+});
+if (snap.layoutFee > 0) {
+lines.push(• Custom Layout Fee = ${formatPeso(snap.layoutFee)});
+}
+if (snap.rushEnabled && snap.rushFeeAmount > 0) {
+lines.push(• Rush Order Fee (+${snap.rushPercent}%) = ${formatPeso(snap.rushFeeAmount)});
+}
+if (snap.customerQuote === 0) {
+lines.push('No items selected yet.');
+} else {
+lines.push('------------------------');
+lines.push(TOTAL QUOTE: ${formatPeso(snap.customerQuote)});
+lines.push(50% Downpayment Required: ${formatPeso(snap.downpayment)});
+lines.push(50% Balance Upon Completion: ${formatPeso(snap.balance)});
+if (document.getElementById('includePaymentToggle').checked) {
+const acctName = document.getElementById('payAccountName').value.trim();
+const gcash = document.getElementById('payGcash').value.trim();
+const maya = document.getElementById('payMaya').value.trim();
+const notes = document.getElementById('payNotes').value.trim();
+lines.push('------------------------');
+lines.push('PAYMENT DETAILS:');
+if (acctName) lines.push(Account Name: ${acctName});
+if (gcash) lines.push(GCash: ${gcash});
+if (maya) lines.push(Maya: ${maya});
+if (notes) lines.push(Lead Time: ${notes});
+}
+}
+navigator.clipboard.writeText(lines.join('\n')).then(() => {
+showToast('Quote copied to clipboard!');
+});
+}
+/* Save & Export to Excel/CSV Order Tracker */
+function saveOrderToTracker() {
+const snap = getQuoteSnapshot();
+if (snap.customerQuote === 0) {
+showToast('Add at least 1 item before saving.');
+return;
+}
+const itemsSummary = snap.itemLines.map(i => ${i.name} (${i.qty} pcs)).join('; ');
+const record = {
+id: Date.now(),
+quoteNumber: snap.quoteNumber,
+orderDate: snap.orderDate,
+customerName: snap.customerName,
+customerContact: snap.customerContact,
+itemsSummary: itemsSummary || 'Custom Fee Only',
+totalUnits: snap.totalUnits,
+productionCost: snap.totalCost,
+totalAmount: snap.customerQuote,
+downpayment: snap.downpayment,
+balance: snap.balance,
+netProfit: snap.netProfit,
+status: snap.status
+};
+const existingIdx = savedOrders.findIndex(o => o.quoteNumber === record.quoteNumber);
+if (existingIdx >= 0) {
+savedOrders[existingIdx] = record;
+} else {
+savedOrders.unshift(record);
+}
+try {
+localStorage.setItem(STORAGE_KEY, JSON.stringify(savedOrders));
+} catch (e) {}
+renderSavedOrders();
+showToast(Saved ${record.quoteNumber} to Order Tracker!);
+}
+function deleteSavedOrder(id) {
+savedOrders = savedOrders.filter(o => o.id !== id);
+try {
+localStorage.setItem(STORAGE_KEY, JSON.stringify(savedOrders));
+} catch (e) {}
+renderSavedOrders();
+}
+function clearSavedOrders() {
+if (savedOrders.length === 0) return;
+savedOrders = [];
+try {
+localStorage.removeItem(STORAGE_KEY);
+} catch (e) {}
+renderSavedOrders();
+showToast('Order tracker log cleared.');
+}
+function renderSavedOrders() {
+const container = document.getElementById('savedOrdersContainer');
+if (savedOrders.length === 0) {
+container.innerHTML = <div class="chart-empty">No saved orders yet. Fill in customer details and click <strong>Save to Tracker</strong> to log orders for Excel export.</div>;
+return;
+}
+container.innerHTML = `
+${savedOrders.map(o => `
+`).join('')}
+
+Quote #	Date	Customer	Products & Qty	Total Order	50% DP	Balance	Net Profit	Status	Action
+${o.quoteNumber}
+	${o.orderDate}		${o.itemsSummary}	${formatPeso(o.totalAmount)}	${formatPeso(o.downpayment)}	${formatPeso(o.balance)}	${formatPeso(o.netProfit)}	${o.status}	
+
+`;
+}
+function exportTrackerCSV() {
+let rowsToExport = [...savedOrders];
+if (rowsToExport.length === 0) {
+const snap = getQuoteSnapshot();
+if (snap.customerQuote === 0) {
+showToast('No items or saved orders to export.');
+return;
+}
+rowsToExport.push({
+quoteNumber: snap.quoteNumber,
+orderDate: snap.orderDate,
+customerName: snap.customerName,
+customerContact: snap.customerContact,
+itemsSummary: snap.itemLines.map(i => ${i.name} (${i.qty} pcs)).join('; '),
+totalUnits: snap.totalUnits,
+productionCost: snap.totalCost,
+totalAmount: snap.customerQuote,
+downpayment: snap.downpayment,
+balance: snap.balance,
+netProfit: snap.netProfit,
+status: snap.status
+});
+}
+const headers = [
+'Quote / Invoice #',
+'Order Date',
+'Customer Name',
+'Contact / Messenger',
+'Product / Merchandise & Quantity',
+'Total Quantity (pcs)',
+'Production Cost (PHP)',
+'Total Order Amount (PHP)',
+'50% Downpayment (PHP)',
+'50% Remaining Balance (PHP)',
+'Net Profit (PHP)',
+'Order Status'
+];
+const escapeCSV = (val) => "${String(val).replace(/"/g, '""')}";
+const csvLines = [
+headers.map(escapeCSV).join(','),
+...rowsToExport.map(r => [
+r.quoteNumber,
+r.orderDate,
+r.customerName,
+r.customerContact,
+r.itemsSummary,
+r.totalUnits,
+r.productionCost.toFixed(2),
+r.totalAmount.toFixed(2),
+r.downpayment.toFixed(2),
+r.balance.toFixed(2),
+r.netProfit.toFixed(2),
+r.status
+].map(escapeCSV).join(','))
+];
+// Add UTF-8 BOM so Excel opens Peso signs and characters cleanly
+const blob = new Blob(['\uFEFF' + csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+const url = URL.createObjectURL(blob);
+const a = document.createElement('a');
+a.href = url;
+a.download = Press_and_Pixel_Order_Tracker_${new Date().toISOString().split('T')}.csv;
+document.body.appendChild(a);
+a.click();
+document.body.removeChild(a);
+URL.revokeObjectURL(url);
+showToast('Excel (.csv) file downloaded!');
+}
+/* Client PDF Invoice / Receipt Preview */
+function openInvoiceModal() {
+const snap = getQuoteSnapshot();
+const acctName = document.getElementById('payAccountName').value.trim();
+const gcash = document.getElementById('payGcash').value.trim();
+const maya = document.getElementById('payMaya').value.trim();
+const notes = document.getElementById('payNotes').value.trim();
+const logoHtml = customLogoDataUrl
+? <img src="${customLogoDataUrl}" style="max-height:58px; border-radius:8px;">
+: <svg style="width:54px; height:54px;" viewBox="0 0 120 120" xmlns="http://w3.org"> <path d="M46 84 C32 66, 20 52, 16 32 C26 36, 36 48, 46 72 Z" fill="#ef4444"/> <path d="M46 74 C34 54, 26 36, 28 18 C38 26, 44 42, 48 64 Z" fill="#f97316"/> <path d="M48 64 C40 46, 38 30, 42 14 C48 24, 51 38, 51 56 Z" fill="#facc15"/> <rect x="65" y="30" width="9" height="9" rx="1.5" fill="#4ade80"/> <rect x="79" y="30" width="9" height="9" rx="1.5" fill="#22d3ee"/> <rect x="93" y="30" width="9" height="9" rx="1.5" fill="#38bdf8"/> <rect x="58" y="17" width="8" height="8" rx="1.5" fill="#facc15"/> <rect x="72" y="17" width="8" height="8" rx="1.5" fill="#34d399"/> <rect x="86" y="17" width="8" height="8" rx="1.5" fill="#06b6d4"/> <path d="M46 54 L46 86 C46 105, 60 116, 78 116 C96 116, 110 105, 110 86 L110 44 L94 44 L94 85 C94 95, 87 101, 78 101 C69 101, 62 95, 62 85 L62 54 Z" fill="#38bdf8"/> </svg>;
+let rowsHtml = snap.itemLines.map(item => `
+${item.name}${item.category}
+${item.qty}${formatPeso(item.unitPrice)}${formatPeso(item.lineTotal)}`).join('');
+if (snap.layoutFee > 0) {
+rowsHtml += `
+Custom Graphic Layout Fee
+1${formatPeso(snap.layoutFee)}${formatPeso(snap.layoutFee)}`;
+}
+if (snap.rushEnabled && snap.rushFeeAmount > 0) {
+rowsHtml += `
+Rush Order Priority Fee (+${snap.rushPercent}%)
+1${formatPeso(snap.rushFeeAmount)}${formatPeso(snap.rushFeeAmount)}`;
+}
+if (!rowsHtml) {
+rowsHtml = <tr><td colspan="4" class="center" style="color:#64748b; padding:18px;">No items selected in quote.</td></tr>;
+}
+document.getElementById('invoicePrintableArea').innerHTML = `
+
+
+${logoHtml}
+
+PRESS & PIXEL CEBU
+WHERE CREATIVITY MEETS QUALITY
+Custom Sublimation Printing • Cebu City
+
+
+
+ORDER QUOTE / RECEIPT
+#${snap.quoteNumber}
+Date: ${snap.orderDate}
+
+Billed To
+${snap.customerName}
+Contact: ${snap.customerContact}
+
+
+Order Status & Summary
+${snap.status}
+Total Items: ${snap.totalUnits} pcs
+
+${rowsHtml}
+
+Item Description	Qty	Unit Price	Amount
+
+Total Units:
+${snap.totalUnits} pcs
+
+
+TOTAL AMOUNT:
+${formatPeso(snap.customerQuote)}
+
+
+50% Downpayment Required:
+${formatPeso(snap.downpayment)}
+
+
+50% Balance Upon Completion:
+${formatPeso(snap.balance)}
+
+Payment Instructions
+Account Name: ${acctName || '—'}
+GCash: ${gcash || '—'}
+Maya: ${maya || '—'}
+
+
+Terms & Lead Time
+${notes || '50% downpayment required to start production.'}
+Thank you for supporting Press & Pixel Cebu!
+
+
+`;
+document.getElementById('invoiceModal').classList.add('open');
+}
+function closeInvoiceModal() {
+document.getElementById('invoiceModal').classList.remove('open');
+}
+init();
