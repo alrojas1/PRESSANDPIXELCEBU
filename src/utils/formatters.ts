@@ -71,9 +71,21 @@ export function formatPHP(value: number): string {
   );
 }
 
+export function getLocalDateISO(offsetDays = 0): string {
+  const date = new Date();
+  date.setDate(date.getDate() + offsetDays);
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
 export function formatCompactDate(isoDate: string): string {
   if (!isoDate) return '—';
-  const parsed = new Date(isoDate + (isoDate.includes('T') ? '' : 'T00:00:00'));
+  const ymdMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate.trim());
+  const parsed = ymdMatch
+    ? new Date(Number(ymdMatch[1]), Number(ymdMatch[2]) - 1, Number(ymdMatch[3]))
+    : new Date(isoDate);
   if (Number.isNaN(parsed.getTime())) return isoDate;
   return parsed.toLocaleDateString('en-PH', {
     month: 'short',
@@ -144,7 +156,8 @@ export function getEffectiveUnitPrice(
   discountApplied: string;
 } {
   const effectiveQty = Math.max(1, qty);
-  const isBulk = qty >= (pricing.bulkThreshold || 10);
+  const customerType = pricing.customerType ?? 'direct';
+  const isBulk = effectiveQty >= (pricing.bulkThreshold || 10);
 
   if (item.manualPrice !== null && item.manualPrice !== undefined) {
     return {
@@ -153,6 +166,40 @@ export function getEffectiveUnitPrice(
       isManualPrice: true,
       tierLabel: 'Custom Price',
       discountApplied: 'Custom',
+    };
+  }
+
+  // Reseller / Partner tiered schedule from Owner Master Reference (v13 Sync)
+  if (
+    customerType === 'reseller' &&
+    typeof item.resellerBuy1_9 === 'number' &&
+    typeof item.resellerBuy10_50 === 'number' &&
+    typeof item.resellerBuy51Plus === 'number'
+  ) {
+    if (effectiveQty >= 51) {
+      return {
+        unitPrice: Number(item.resellerBuy51Plus.toFixed(2)),
+        isBulk: true,
+        isManualPrice: false,
+        tierLabel: 'Reseller (51+)',
+        discountApplied: 'Reseller 51+',
+      };
+    }
+    if (effectiveQty >= 10) {
+      return {
+        unitPrice: Number(item.resellerBuy10_50.toFixed(2)),
+        isBulk: true,
+        isManualPrice: false,
+        tierLabel: 'Reseller (10–50)',
+        discountApplied: 'Reseller 10–50',
+      };
+    }
+    return {
+      unitPrice: Number(item.resellerBuy1_9.toFixed(2)),
+      isBulk: false,
+      isManualPrice: false,
+      tierLabel: 'Reseller (1–9)',
+      discountApplied: '0%',
     };
   }
 
@@ -178,9 +225,31 @@ export function getEffectiveUnitPrice(
     };
   }
 
-  const markupPct = Math.max(0, pricing.retailMarkup) / 100;
   const d10 = Math.max(0, pricing.bulkDiscount10 ?? 15) / 100;
   const d50 = Math.max(0, pricing.bulkDiscount50 ?? 30) / 100;
+
+  // Use official Master Direct Retail (1-9) as retail anchor when defined
+  if (typeof item.directRetail === 'number' && item.directRetail > 0) {
+    const discountPct = effectiveQty >= 50 ? Math.min(1, d50) : effectiveQty >= 10 ? Math.min(1, d10) : 0;
+    const unitPrice = Number((item.directRetail * (1 - discountPct)).toFixed(2));
+    const discountLabel = `${Math.round(discountPct * 100)}%`;
+    const tierLabel =
+      effectiveQty >= 50 && discountPct > 0
+        ? `50+ (-${discountLabel})`
+        : effectiveQty >= 10 && discountPct > 0
+        ? `10+ (-${discountLabel})`
+        : 'Direct Retail';
+
+    return {
+      unitPrice,
+      isBulk: effectiveQty >= 10,
+      isManualPrice: false,
+      tierLabel,
+      discountApplied: discountLabel,
+    };
+  }
+
+  const markupPct = Math.max(0, pricing.retailMarkup) / 100;
   const result = calculateOrderPricing(item.cost, effectiveQty, markupPct, d10, d50);
 
   const tierLabel =
@@ -197,6 +266,21 @@ export function getEffectiveUnitPrice(
     tierLabel,
     discountApplied: result.discountApplied,
   };
+}
+
+export function getItemFloorStatus(
+  item: CatalogItem,
+  unitPrice: number,
+  _customerType: 'direct' | 'reseller' = 'direct'
+): {
+  minFloor: number | null;
+  msrp: number | null;
+  isBelowFloor: boolean;
+} {
+  const minFloor = typeof item.directMinFloor === 'number' ? item.directMinFloor : null;
+  const msrp = typeof item.mandatoryMsrp === 'number' ? item.mandatoryMsrp : null;
+  const isBelowFloor = minFloor !== null && unitPrice < minFloor;
+  return { minFloor, msrp, isBelowFloor };
 }
 
 export function calculateQuoteTotals(
@@ -389,7 +473,14 @@ export function exportOrdersToCSV(orders: SavedOrder[]): void {
     ...orders.map((o) => {
       const itemsSummary =
         o.totals.lines.map((l) => `${l.item.name} (${l.qty} pcs)`).join('; ') || 'Custom Fee Only';
-      const remaining = Math.max(0, o.totals.grandTotal - o.dpPaidAmount);
+      const payments = resolveOrderPayments({
+        grandTotal: o.totals.grandTotal,
+        requiredDownpayment: o.totals.requiredDownpayment,
+        dpPaidAmount: o.dpPaidAmount,
+        downpaymentPaid: o.downpaymentPaid,
+        deliveryPaidAmount: o.deliveryPaidAmount,
+        status: o.status,
+      });
       return [
         o.invoiceNumber,
         o.customer.orderDate,
@@ -400,7 +491,7 @@ export function exportOrdersToCSV(orders: SavedOrder[]): void {
         o.totals.totalCost.toFixed(2),
         o.totals.grandTotal.toFixed(2),
         o.totals.requiredDownpayment.toFixed(2),
-        remaining.toFixed(2),
+        payments.remainingBalance.toFixed(2),
         o.totals.netProfit.toFixed(2),
         o.status,
       ]
@@ -416,9 +507,9 @@ export function exportOrdersToCSV(orders: SavedOrder[]): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `Press_and_Pixel_Order_Tracker_${new Date().toISOString().slice(0, 10)}.csv`;
+  a.download = `Press_and_Pixel_Order_Tracker_${getLocalDateISO()}.csv`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

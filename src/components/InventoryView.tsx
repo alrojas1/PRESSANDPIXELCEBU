@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -17,7 +17,8 @@ import {
   PricingSettings,
   ProductCategory,
 } from '../types/printshop';
-import { calcAutoUnitPrice, formatPHP, getEffectiveUnitPrice } from '../utils/formatters';
+import { formatPHP, getEffectiveUnitPrice } from '../utils/formatters';
+import { usePersistedSectionState } from '../utils/storage';
 
 interface InventoryViewProps {
   catalog: CatalogItem[];
@@ -32,6 +33,30 @@ interface InventoryViewProps {
 
 type StockStatusFilter = 'All' | 'Needs Restock' | 'In Stock' | 'Low Stock' | 'Out of Stock';
 
+interface InventoryDraft extends Record<string, unknown> {
+  searchQuery: string;
+  stockFilter: StockStatusFilter;
+  categoryFilter: 'All' | ProductCategory;
+  newName: string;
+  newCategory: ProductCategory;
+  newCost: string;
+  newPrice: string;
+  newStock: string;
+  newLowThreshold: string;
+}
+
+const DEFAULT_INVENTORY_DRAFT: InventoryDraft = {
+  searchQuery: '',
+  stockFilter: 'All',
+  categoryFilter: 'All',
+  newName: '',
+  newCategory: 'Custom',
+  newCost: '',
+  newPrice: '',
+  newStock: '25',
+  newLowThreshold: '10',
+};
+
 export const InventoryView: React.FC<InventoryViewProps> = ({
   catalog,
   pricing,
@@ -42,17 +67,41 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   onRecordDirectSale,
   onDeleteItem,
 }) => {
-  const [searchQuery, setSearchQuery] = useState('');
-  const [stockFilter, setStockFilter] = useState<StockStatusFilter>('All');
-  const [categoryFilter, setCategoryFilter] = useState<'All' | ProductCategory>('All');
+  const [draft, setDraft] = usePersistedSectionState<InventoryDraft>(
+    'inventory',
+    DEFAULT_INVENTORY_DRAFT
+  );
+  const {
+    searchQuery,
+    stockFilter,
+    categoryFilter,
+    newName,
+    newCategory,
+    newCost,
+    newPrice,
+    newStock,
+    newLowThreshold,
+  } = draft;
 
-  // Add New Inventory Item form state
-  const [newName, setNewName] = useState('');
-  const [newCategory, setNewCategory] = useState<ProductCategory>('Custom');
-  const [newCost, setNewCost] = useState('');
-  const [newPrice, setNewPrice] = useState('');
-  const [newStock, setNewStock] = useState('25');
-  const [newLowThreshold, setNewLowThreshold] = useState('10');
+  const setSearchQuery = (val: string) =>
+    setDraft((prev) => ({ ...prev, searchQuery: val }));
+  const setStockFilter = (
+    val: StockStatusFilter | ((prev: StockStatusFilter) => StockStatusFilter)
+  ) =>
+    setDraft((prev) => ({
+      ...prev,
+      stockFilter: typeof val === 'function' ? val(prev.stockFilter) : val,
+    }));
+  const setCategoryFilter = (val: 'All' | ProductCategory) =>
+    setDraft((prev) => ({ ...prev, categoryFilter: val }));
+  const setNewName = (val: string) => setDraft((prev) => ({ ...prev, newName: val }));
+  const setNewCategory = (val: ProductCategory) =>
+    setDraft((prev) => ({ ...prev, newCategory: val }));
+  const setNewCost = (val: string) => setDraft((prev) => ({ ...prev, newCost: val }));
+  const setNewPrice = (val: string) => setDraft((prev) => ({ ...prev, newPrice: val }));
+  const setNewStock = (val: string) => setDraft((prev) => ({ ...prev, newStock: val }));
+  const setNewLowThreshold = (val: string) =>
+    setDraft((prev) => ({ ...prev, newLowThreshold: val }));
 
   const inventoryMetrics = useMemo(() => {
     let totalUnits = 0;
@@ -141,11 +190,14 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
     };
 
     onAddInventoryItem(item);
-    setNewName('');
-    setNewCost('');
-    setNewPrice('');
-    setNewStock('25');
-    setNewLowThreshold('10');
+    setDraft((prev) => ({
+      ...prev,
+      newName: '',
+      newCost: '',
+      newPrice: '',
+      newStock: '25',
+      newLowThreshold: '10',
+    }));
   };
 
   return (
@@ -260,7 +312,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
             <input
               type="number"
               min={0}
-              step="0.5"
+              step="any"
               value={newCost}
               onChange={(e) => setNewCost(e.target.value)}
               placeholder="0.00"
@@ -461,7 +513,11 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                   const isAtOrBelowThreshold = item.stockQty <= item.lowStockThreshold;
 
                   const { unitPrice, isManualPrice } = getEffectiveUnitPrice(item, 1, pricing);
-                  const autoPrice = calcAutoUnitPrice(item.cost, false, pricing);
+                  const autoResult = getEffectiveUnitPrice(
+                    { ...item, manualPrice: null },
+                    1,
+                    pricing
+                  );
                   const stockCostVal = item.cost * item.stockQty;
                   const stockRetailVal = unitPrice * item.stockQty;
 
@@ -528,7 +584,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                         <input
                           type="number"
                           min={0}
-                          step="0.5"
+                          step="any"
                           aria-label={`${item.name} cost`}
                           value={item.cost}
                           onChange={(e) =>
@@ -565,11 +621,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                               type="button"
                               onClick={() => onUpdateCatalogItem(item.id, { manualPrice: null })}
                               className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-violet-700 hover:underline cursor-pointer"
-                              title={`Revert to auto price (${formatPHP(
-                                item.priceTiers?.length
-                                  ? getEffectiveUnitPrice({ ...item, manualPrice: null }, 1, pricing).unitPrice
-                                  : autoPrice
-                              )})`}
+                              title={`Revert to auto price (${formatPHP(autoResult.unitPrice)})`}
                             >
                               <RotateCcw className="h-2.5 w-2.5" />
                               <span>Custom · Reset</span>
@@ -581,7 +633,9 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                             </span>
                           ) : (
                             <span className="text-[11px] text-slate-400">
-                              Auto ({pricing.retailMarkup}%)
+                              {autoResult.tierLabel === 'Retail'
+                                ? `Auto (${pricing.retailMarkup}%)`
+                                : autoResult.tierLabel}
                             </span>
                           )}
                         </div>

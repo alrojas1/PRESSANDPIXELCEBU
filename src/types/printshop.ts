@@ -13,15 +13,40 @@ export interface PriceTier {
   label?: string;
 }
 
+export type MasterSectionId =
+  | 'mugs_drinkware'
+  | 'apparel_caps'
+  | 'accessories_textiles'
+  | 'cardboard_ceramics_metal'
+  | 'glass_plaques';
+
+export interface MasterCostAssumptions {
+  inkPerUnit: number;
+  paperPerUnit: number;
+  elecPerUnit: number;
+  laborPerUnit: number;
+  packPerUnit: number;
+  drinkwareBuffer: number;
+}
+
 export interface CatalogItem {
   id: string;
   name: string;
   category: ProductCategory;
   unitLabel: string;
   cost: number;
+  blankCost?: number;
   defaultQty: number;
   manualPrice: number | null;
   priceTiers?: PriceTier[];
+  masterSection?: MasterSectionId;
+  directRetail?: number;
+  directMinFloor?: number;
+  resellerBuy1_9?: number;
+  resellerBuy10_50?: number;
+  resellerBuy51Plus?: number;
+  resellerMinFloor?: number;
+  mandatoryMsrp?: number;
   stockQty: number;
   lowStockThreshold: number;
   soldCount: number;
@@ -37,7 +62,10 @@ export interface CustomerDetails {
   notes: string;
 }
 
+export type PricingCustomerType = 'direct' | 'reseller';
+
 export interface PricingSettings {
+  customerType?: PricingCustomerType;
   retailMarkup: number;
   bulkMarkup: number;
   bulkThreshold: number;
@@ -126,6 +154,32 @@ export interface ShopProfile {
   leadTimeNote: string;
   invoicePrefix: string;
   customLogoDataUrl: string | null;
+  customBannerDataUrl?: string | null;
 }
 
-export type ActiveTab = 'calculator' | 'invoice' | 'orders' | 'inventory' | 'settings';
+export type ActiveTab = 'calculator' | 'invoice' | 'orders' | 'inventory' | 'master' | 'settings';
+
+export interface QuickOrderInput {
+  invoiceNumber?: string;
+  documentType: 'Quotation' | 'Sales Invoice';
+  customer: CustomerDetails;
+  catalogItemId: string; // '' for custom job/item
+  customItemName: string;
+  qty: number;
+  unitPrice: number;
+  unitCost: number;
+  layoutFee: number;
+  downpaymentPaid: number;
+  deliveryPaidAmount: number;
+  status: OrderStatus;
+}
+
+export interface OrderDetailsPatch {
+  invoiceNumber: string;
+  documentType: 'Quotation' | 'Sales Invoice';
+  customer: CustomerDetails;
+  downpaymentPaid: number;
+  deliveryPaidAmount: number;
+  status: OrderStatus;
+}
+

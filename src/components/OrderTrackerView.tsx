@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useMemo, useRef } from 'react';
 import {
   CheckCircle2,
   Copy,
@@ -6,22 +6,39 @@ import {
   FileSpreadsheet,
   FileText,
   FolderOpen,
+  Pencil,
   Plus,
+  Save,
   Search,
   Trash2,
   Upload,
   X,
 } from 'lucide-react';
-import { OrderStatus, SavedOrder } from '../types/printshop';
+import {
+  CatalogItem,
+  CustomerDetails,
+  OrderDetailsPatch,
+  OrderStatus,
+  QuickOrderInput,
+  SavedOrder,
+} from '../types/printshop';
 import {
   exportOrdersToCSV,
   formatCompactDate,
   formatPHP,
+  generateInvoiceNumber,
+  getEffectiveUnitPrice,
+  getLocalDateISO,
   resolveOrderPayments,
 } from '../utils/formatters';
+import { usePersistedSectionState } from '../utils/storage';
 
 interface OrderTrackerViewProps {
   orders: SavedOrder[];
+  catalog: CatalogItem[];
+  invoicePrefix: string;
+  onCreateOrder: (input: QuickOrderInput) => void;
+  onUpdateOrderDetails: (orderId: string, patch: OrderDetailsPatch) => void;
   onUpdateStatus: (orderId: string, status: OrderStatus) => void;
   onUpdatePayment: (orderId: string, paidAmount: number) => void;
   onLoadOrder: (order: SavedOrder) => void;
@@ -40,6 +57,13 @@ const ORDER_STATUSES: OrderStatus[] = [
   'Cancelled',
 ];
 
+const DELIVERY_METHODS: CustomerDetails['deliveryMethod'][] = [
+  'Pickup (Cebu Studio)',
+  'Lalamove / Maxim',
+  'GrabExpress',
+  'LBC / J&T Nationwide',
+];
+
 function statusStyle(status: OrderStatus): string {
   switch (status) {
     case 'Fully Paid — Completed':
@@ -55,8 +79,106 @@ function statusStyle(status: OrderStatus): string {
   }
 }
 
+interface QuickAddOrderDraft {
+  isOpen: boolean;
+  invoiceNumber: string;
+  documentType: 'Quotation' | 'Sales Invoice';
+  customerName: string;
+  contact: string;
+  orderDate: string;
+  dueDate: string;
+  deliveryMethod: CustomerDetails['deliveryMethod'];
+  catalogItemId: string;
+  customItemName: string;
+  qty: string;
+  unitPrice: string;
+  unitCost: string;
+  layoutFee: string;
+  downpaymentPaid: string;
+  deliveryPaidAmount: string;
+  status: OrderStatus;
+  notes: string;
+}
+
+interface EditOrderDraft {
+  orderId: string | null;
+  invoiceNumber: string;
+  documentType: 'Quotation' | 'Sales Invoice';
+  customerName: string;
+  contact: string;
+  orderDate: string;
+  dueDate: string;
+  deliveryMethod: CustomerDetails['deliveryMethod'];
+  downpaymentPaid: string;
+  deliveryPaidAmount: string;
+  status: OrderStatus;
+  notes: string;
+}
+
+interface OrderTrackerDraft extends Record<string, unknown> {
+  statusFilter: 'All' | OrderStatus;
+  searchQuery: string;
+  editingPaymentId: string | null;
+  paymentDraft: string;
+  quickAdd: QuickAddOrderDraft;
+  editOrder: EditOrderDraft;
+}
+
+function createEmptyQuickAddDraft(): QuickAddOrderDraft {
+  return {
+    isOpen: false,
+    invoiceNumber: '',
+    documentType: 'Quotation',
+    customerName: '',
+    contact: '',
+    orderDate: getLocalDateISO(0),
+    dueDate: getLocalDateISO(3),
+    deliveryMethod: 'Pickup (Cebu Studio)',
+    catalogItemId: '',
+    customItemName: '',
+    qty: '1',
+    unitPrice: '',
+    unitCost: '',
+    layoutFee: '0',
+    downpaymentPaid: '0',
+    deliveryPaidAmount: '0',
+    status: 'Quoted (Pending DP)',
+    notes: '',
+  };
+}
+
+function createEmptyEditOrderDraft(): EditOrderDraft {
+  return {
+    orderId: null,
+    invoiceNumber: '',
+    documentType: 'Quotation',
+    customerName: '',
+    contact: '',
+    orderDate: getLocalDateISO(0),
+    dueDate: getLocalDateISO(3),
+    deliveryMethod: 'Pickup (Cebu Studio)',
+    downpaymentPaid: '0',
+    deliveryPaidAmount: '0',
+    status: 'Quoted (Pending DP)',
+    notes: '',
+  };
+}
+
+const DEFAULT_ORDER_TRACKER_DRAFT: OrderTrackerDraft = {
+  statusFilter: 'All',
+  searchQuery: '',
+  editingPaymentId: null,
+  paymentDraft: '',
+  quickAdd: createEmptyQuickAddDraft(),
+  editOrder: createEmptyEditOrderDraft(),
+};
+
 export const OrderTrackerView: React.FC<OrderTrackerViewProps> = ({
   orders,
+  catalog,
+  invoicePrefix,
+  onCreateOrder,
+  onUpdateOrderDetails,
   onUpdateStatus,
   onUpdatePayment,
   onLoadOrder,
@@ -66,11 +188,40 @@ export const OrderTrackerView: React.FC<OrderTrackerViewProps> = ({
   onImportOrders,
   onStartNewQuote,
 }) => {
-  const [statusFilter, setStatusFilter] = useState<'All' | OrderStatus>('All');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [editingPaymentId, setEditingPaymentId] = useState<string | null>(null);
-  const [paymentDraft, setPaymentDraft] = useState('');
+  const [draft, setDraft] = usePersistedSectionState<OrderTrackerDraft>(
+    'orders',
+    DEFAULT_ORDER_TRACKER_DRAFT
+  );
+  const statusFilter = draft.statusFilter ?? 'All';
+  const searchQuery = draft.searchQuery ?? '';
+  const editingPaymentId = draft.editingPaymentId ?? null;
+  const paymentDraft = draft.paymentDraft ?? '';
+  const quickAdd: QuickAddOrderDraft = {
+    ...createEmptyQuickAddDraft(),
+    ...(draft.quickAdd ?? {}),
+  };
+  const editOrder: EditOrderDraft = {
+    ...createEmptyEditOrderDraft(),
+    ...(draft.editOrder ?? {}),
+  };
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const setStatusFilter = (val: 'All' | OrderStatus) =>
+    setDraft((prev) => ({ ...prev, statusFilter: val }));
+  const setSearchQuery = (val: string) =>
+    setDraft((prev) => ({ ...prev, searchQuery: val }));
+  const setPaymentDraft = (val: string) =>
+    setDraft((prev) => ({ ...prev, paymentDraft: val }));
+  const updateQuickAdd = (patch: Partial<QuickAddOrderDraft>) =>
+    setDraft((prev) => ({
+      ...prev,
+      quickAdd: { ...createEmptyQuickAddDraft(), ...(prev.quickAdd ?? {}), ...patch },
+    }));
+  const updateEditOrder = (patch: Partial<EditOrderDraft>) =>
+    setDraft((prev) => ({
+      ...prev,
+      editOrder: { ...createEmptyEditOrderDraft(), ...(prev.editOrder ?? {}), ...patch },
+    }));
 
   const filteredOrders = useMemo(() => {
     const raw = searchQuery.trim().toLowerCase();
@@ -81,7 +232,13 @@ export const OrderTrackerView: React.FC<OrderTrackerViewProps> = ({
         const clientName = (order.customer.name || 'Walk-in / Online Client').toLowerCase();
         const invoiceNum = order.invoiceNumber.toLowerCase();
         const contact = (order.customer.contact || '').toLowerCase();
-        if (!clientName.includes(q) && !invoiceNum.includes(q) && !contact.includes(q)) {
+        const notes = (order.customer.notes || '').toLowerCase();
+        if (
+          !clientName.includes(q) &&
+          !invoiceNum.includes(q) &&
+          !contact.includes(q) &&
+          !notes.includes(q)
+        ) {
           return false;
         }
       }
@@ -92,10 +249,17 @@ export const OrderTrackerView: React.FC<OrderTrackerViewProps> = ({
   const portfolioMetrics = useMemo(() => {
     const activeOrders = orders.filter((o) => o.status !== 'Cancelled');
     const totalRevenue = activeOrders.reduce((s, o) => s + o.totals.grandTotal, 0);
-    const totalCollected = activeOrders.reduce(
-      (s, o) => s + Math.min(o.dpPaidAmount, o.totals.grandTotal),
-      0
-    );
+    const totalCollected = activeOrders.reduce((s, o) => {
+      const payments = resolveOrderPayments({
+        grandTotal: o.totals.grandTotal,
+        requiredDownpayment: o.totals.requiredDownpayment,
+        dpPaidAmount: o.dpPaidAmount,
+        downpaymentPaid: o.downpaymentPaid,
+        deliveryPaidAmount: o.deliveryPaidAmount,
+        status: o.status,
+      });
+      return s + Math.min(payments.totalReceived, o.totals.grandTotal);
+    }, 0);
     const totalBalance = Math.max(0, totalRevenue - totalCollected);
     const totalProfit = activeOrders.reduce((s, o) => s + o.totals.netProfit, 0);
     return {
@@ -112,9 +276,11 @@ export const OrderTrackerView: React.FC<OrderTrackerViewProps> = ({
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `press-pixel-cebu-orders-${new Date().toISOString().slice(0, 10)}.json`;
+    link.download = `press-pixel-cebu-orders-${getLocalDateISO()}.json`;
+    document.body.appendChild(link);
     link.click();
-    URL.revokeObjectURL(url);
+    document.body.removeChild(link);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const handleImportFile = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -136,15 +302,185 @@ export const OrderTrackerView: React.FC<OrderTrackerViewProps> = ({
   };
 
   const startEditPayment = (order: SavedOrder) => {
-    setEditingPaymentId(order.id);
-    setPaymentDraft(String(order.dpPaidAmount));
+    const payments = resolveOrderPayments({
+      grandTotal: order.totals.grandTotal,
+      requiredDownpayment: order.totals.requiredDownpayment,
+      dpPaidAmount: order.dpPaidAmount,
+      downpaymentPaid: order.downpaymentPaid,
+      deliveryPaidAmount: order.deliveryPaidAmount,
+      status: order.status,
+    });
+    setDraft((prev) => ({
+      ...prev,
+      editingPaymentId: order.id,
+      paymentDraft: String(payments.totalReceived),
+    }));
   };
 
   const commitPayment = (orderId: string) => {
     const val = Math.max(0, Number(paymentDraft) || 0);
     onUpdatePayment(orderId, val);
-    setEditingPaymentId(null);
+    setDraft((prev) => ({ ...prev, editingPaymentId: null, paymentDraft: '' }));
   };
+
+  const handleToggleQuickAdd = () => {
+    if (quickAdd.isOpen) {
+      updateQuickAdd({ isOpen: false });
+    } else {
+      updateQuickAdd({
+        isOpen: true,
+        invoiceNumber: quickAdd.invoiceNumber || generateInvoiceNumber(invoicePrefix),
+        orderDate: quickAdd.orderDate || getLocalDateISO(0),
+        dueDate: quickAdd.dueDate || getLocalDateISO(3),
+      });
+    }
+  };
+
+  const handleQuickSelectProduct = (itemId: string) => {
+    if (!itemId) {
+      updateQuickAdd({ catalogItemId: '' });
+      return;
+    }
+    const found = catalog.find((c) => c.id === itemId);
+    if (!found) {
+      updateQuickAdd({ catalogItemId: itemId });
+      return;
+    }
+    const parsedQty = Math.max(1, Math.round(Number(quickAdd.qty) || 1));
+    const { unitPrice } = getEffectiveUnitPrice(found, parsedQty, {
+      customerType: 'direct',
+      retailMarkup: 50,
+      bulkMarkup: 35,
+      bulkThreshold: 20,
+      bulkDiscount10: 15,
+      bulkDiscount50: 30,
+      layoutFee: 0,
+      downpaymentPercent: 50,
+      rushEnabled: false,
+      rushPercent: 25,
+      includePaymentInCopy: true,
+    });
+    updateQuickAdd({
+      catalogItemId: itemId,
+      customItemName: found.name,
+      unitPrice: String(unitPrice),
+      unitCost: String(found.cost),
+    });
+  };
+
+  const handleQuickQtyChange = (val: string) => {
+    const parsedQty = Math.max(1, Math.round(Number(val) || 1));
+    if (quickAdd.catalogItemId) {
+      const found = catalog.find((c) => c.id === quickAdd.catalogItemId);
+      if (found) {
+        const { unitPrice } = getEffectiveUnitPrice(found, parsedQty, {
+          customerType: 'direct',
+          retailMarkup: 50,
+          bulkMarkup: 35,
+          bulkThreshold: 20,
+          bulkDiscount10: 15,
+          bulkDiscount50: 30,
+          layoutFee: 0,
+          downpaymentPercent: 50,
+          rushEnabled: false,
+          rushPercent: 25,
+          includePaymentInCopy: true,
+        });
+        updateQuickAdd({ qty: val, unitPrice: String(unitPrice) });
+        return;
+      }
+    }
+    updateQuickAdd({ qty: val });
+  };
+
+  const handleQuickAddSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const qty = Math.max(1, Math.round(Number(quickAdd.qty) || 1));
+    const unitPrice = Math.max(0, Number(quickAdd.unitPrice) || 0);
+    const unitCost = Math.max(0, Number(quickAdd.unitCost) || 0);
+    const layoutFee = Math.max(0, Number(quickAdd.layoutFee) || 0);
+    if (!quickAdd.catalogItemId && !quickAdd.customItemName.trim() && layoutFee <= 0) {
+      return;
+    }
+
+    onCreateOrder({
+      invoiceNumber: quickAdd.invoiceNumber.trim() || generateInvoiceNumber(invoicePrefix),
+      documentType: quickAdd.documentType,
+      customer: {
+        name: quickAdd.customerName.trim() || 'Walk-in / Online Client',
+        contact: quickAdd.contact.trim(),
+        orderDate: quickAdd.orderDate || getLocalDateISO(0),
+        dueDate: quickAdd.dueDate || getLocalDateISO(3),
+        deliveryMethod: quickAdd.deliveryMethod,
+        notes: quickAdd.notes.trim(),
+      },
+      catalogItemId: quickAdd.catalogItemId,
+      customItemName: quickAdd.customItemName.trim() || 'Custom Print Job',
+      qty,
+      unitPrice,
+      unitCost,
+      layoutFee,
+      downpaymentPaid: Math.max(0, Number(quickAdd.downpaymentPaid) || 0),
+      deliveryPaidAmount: Math.max(0, Number(quickAdd.deliveryPaidAmount) || 0),
+      status: quickAdd.status,
+    });
+
+    setDraft((prev) => ({
+      ...prev,
+      quickAdd: createEmptyQuickAddDraft(),
+    }));
+  };
+
+  const handleOpenEditOrder = (order: SavedOrder) => {
+    const payments = resolveOrderPayments({
+      grandTotal: order.totals.grandTotal,
+      requiredDownpayment: order.totals.requiredDownpayment,
+      dpPaidAmount: order.dpPaidAmount,
+      downpaymentPaid: order.downpaymentPaid,
+      deliveryPaidAmount: order.deliveryPaidAmount,
+      status: order.status,
+    });
+    updateEditOrder({
+      orderId: order.id,
+      invoiceNumber: order.invoiceNumber,
+      documentType: order.documentType,
+      customerName: order.customer.name,
+      contact: order.customer.contact,
+      orderDate: order.customer.orderDate,
+      dueDate: order.customer.dueDate,
+      deliveryMethod: order.customer.deliveryMethod,
+      downpaymentPaid: String(payments.downpaymentPaid),
+      deliveryPaidAmount: String(payments.deliveryPaidAmount),
+      status: order.status,
+      notes: order.customer.notes,
+    });
+  };
+
+  const handleSaveEditOrder = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editOrder.orderId) return;
+    onUpdateOrderDetails(editOrder.orderId, {
+      invoiceNumber: editOrder.invoiceNumber,
+      documentType: editOrder.documentType,
+      customer: {
+        name: editOrder.customerName,
+        contact: editOrder.contact,
+        orderDate: editOrder.orderDate || getLocalDateISO(0),
+        dueDate: editOrder.dueDate || getLocalDateISO(3),
+        deliveryMethod: editOrder.deliveryMethod,
+        notes: editOrder.notes,
+      },
+      downpaymentPaid: Math.max(0, Number(editOrder.downpaymentPaid) || 0),
+      deliveryPaidAmount: Math.max(0, Number(editOrder.deliveryPaidAmount) || 0),
+      status: editOrder.status,
+    });
+    updateEditOrder(createEmptyEditOrderDraft());
+  };
+
+  const quickQtyNum = Math.max(1, Math.round(Number(quickAdd.qty) || 1));
+  const quickUnitPriceNum = Math.max(0, Number(quickAdd.unitPrice) || 0);
+  const quickLayoutNum = Math.max(0, Number(quickAdd.layoutFee) || 0);
+  const quickEstimatedTotal = quickQtyNum * quickUnitPriceNum + quickLayoutNum;
 
   return (
     <div className="space-y-5">
@@ -193,11 +529,33 @@ export const OrderTrackerView: React.FC<OrderTrackerViewProps> = ({
               Saved Quotes &amp; Excel Order Tracker Log
             </h2>
             <p className="text-xs text-slate-500">
-              Export to Excel (.csv) matching Press &amp; Pixel Order Tracker columns, or record GCash/Maya payments.
+              Log orders directly, edit client/payment records inline, or export to Excel (.csv). All entries save automatically.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleToggleQuickAdd}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                quickAdd.isOpen
+                  ? 'bg-slate-900 text-white hover:bg-slate-800'
+                  : 'bg-blue-700 text-white hover:bg-blue-800'
+              }`}
+            >
+              {quickAdd.isOpen ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
+              <span>{quickAdd.isOpen ? 'Close Quick Add' : 'Quick Add Order'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onStartNewQuote}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-800 hover:bg-blue-100 whitespace-nowrap cursor-pointer"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>Multi-Item Calculator</span>
+            </button>
+
             <button
               type="button"
               onClick={() => exportOrdersToCSV(filteredOrders.length > 0 ? filteredOrders : orders)}
@@ -233,17 +591,416 @@ export const OrderTrackerView: React.FC<OrderTrackerViewProps> = ({
               onChange={handleImportFile}
               className="hidden"
             />
-
-            <button
-              type="button"
-              onClick={onStartNewQuote}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-800 whitespace-nowrap cursor-pointer"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              <span>New Quote</span>
-            </button>
           </div>
         </div>
+
+        {/* Quick Add Order Form (Draft Persisted Across Close/Reopen) */}
+        {quickAdd.isOpen && (
+          <form
+            onSubmit={handleQuickAddSubmit}
+            className="mb-5 rounded-xl border border-blue-200 bg-blue-50/45 p-4"
+          >
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">
+                  Quick Add Order to Tracker
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Draft saves automatically as you type. Saving deducts catalog stock if a catalog product is selected.
+                </p>
+              </div>
+              <span className="font-mono text-xs font-bold text-blue-800 tabular-nums">
+                Est. Total: {formatPHP(quickEstimatedTotal)}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <label className="flex flex-col gap-1">
+                <span className="text-xs font-semibold text-slate-600">Customer Name</span>
+                <input
+                  type="text"
+                  value={quickAdd.customerName}
+                  onChange={(e) => updateQuickAdd({ customerName: e.target.value })}
+                  placeholder="e.g. Maria Santos"
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
+                />
+              </label>
+
+              <label className="flex flex-col gap-1">
+                <span className="text-xs font-semibold text-slate-600">Contact / Messenger</span>
+                <input
+                  type="text"
+                  value={quickAdd.contact}
+                  onChange={(e) => updateQuickAdd({ contact: e.target.value })}
+                  placeholder="e.g. 0917 555 0192"
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
+                />
+              </label>
+
+              <label className="flex flex-col gap-1">
+                <span className="text-xs font-semibold text-slate-600">Reference #</span>
+                <input
+                  type="text"
+                  value={quickAdd.invoiceNumber}
+                  onChange={(e) => updateQuickAdd({ invoiceNumber: e.target.value })}
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
+                />
+              </label>
+
+              <label className="flex flex-col gap-1">
+                <span className="text-xs font-semibold text-slate-600">Fulfillment Method</span>
+                <select
+                  value={quickAdd.deliveryMethod}
+                  onChange={(e) =>
+                    updateQuickAdd({
+                      deliveryMethod: e.target.value as CustomerDetails['deliveryMethod'],
+                    })
+                  }
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
+                >
+                  {DELIVERY_METHODS.map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="flex flex-col gap-1 lg:col-span-2">
+                <span className="text-xs font-semibold text-slate-600">Select Product (or leave Custom)</span>
+                <select
+                  value={quickAdd.catalogItemId}
+                  onChange={(e) => handleQuickSelectProduct(e.target.value)}
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
+                >
+                  <option value="">Custom Item / Job Description</option>
+                  {catalog.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.name} ({item.stockQty} left)
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="flex flex-col gap-1 lg:col-span-2">
+                <span className="text-xs font-semibold text-slate-600">Item / Job Name</span>
+                <input
+                  type="text"
+                  value={quickAdd.customItemName}
+                  onChange={(e) => updateQuickAdd({ customItemName: e.target.value })}
+                  placeholder="e.g. 15 White Mugs Sublimation"
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
+                />
+              </label>
+
+              <label className="flex flex-col gap-1">
+                <span className="text-xs font-semibold text-slate-600">Qty (pcs)</span>
+                <input
+                  type="number"
+                  min={1}
+                  value={quickAdd.qty}
+                  onChange={(e) => handleQuickQtyChange(e.target.value)}
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-right font-mono text-sm tabular-nums focus:border-blue-600 focus:outline-none"
+                />
+              </label>
+
+              <label className="flex flex-col gap-1">
+                <span className="text-xs font-semibold text-slate-600">Unit Price (₱)</span>
+                <input
+                  type="number"
+                  min={0}
+                  step="any"
+                  value={quickAdd.unitPrice}
+                  onChange={(e) => updateQuickAdd({ unitPrice: e.target.value })}
+                  placeholder="0.00"
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-right font-mono text-sm tabular-nums focus:border-blue-600 focus:outline-none"
+                />
+              </label>
+
+              <label className="flex flex-col gap-1">
+                <span className="text-xs font-semibold text-slate-600">Unit Cost (₱)</span>
+                <input
+                  type="number"
+                  min={0}
+                  step="any"
+                  value={quickAdd.unitCost}
+                  onChange={(e) => updateQuickAdd({ unitCost: e.target.value })}
+                  placeholder="0.00"
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-right font-mono text-sm tabular-nums focus:border-blue-600 focus:outline-none"
+                />
+              </label>
+
+              <label className="flex flex-col gap-1">
+                <span className="text-xs font-semibold text-slate-600">Layout Fee (₱)</span>
+                <input
+                  type="number"
+                  min={0}
+                  step="any"
+                  value={quickAdd.layoutFee}
+                  onChange={(e) => updateQuickAdd({ layoutFee: e.target.value })}
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-right font-mono text-sm tabular-nums focus:border-blue-600 focus:outline-none"
+                />
+              </label>
+
+              <label className="flex flex-col gap-1">
+                <span className="text-xs font-semibold text-slate-600">Order Date</span>
+                <input
+                  type="date"
+                  value={quickAdd.orderDate}
+                  onChange={(e) => updateQuickAdd({ orderDate: e.target.value })}
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
+                />
+              </label>
+
+              <label className="flex flex-col gap-1">
+                <span className="text-xs font-semibold text-slate-600">Target Due Date</span>
+                <input
+                  type="date"
+                  value={quickAdd.dueDate}
+                  onChange={(e) => updateQuickAdd({ dueDate: e.target.value })}
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
+                />
+              </label>
+
+              <label className="flex flex-col gap-1">
+                <span className="text-xs font-semibold text-slate-600">Downpayment Paid (₱)</span>
+                <input
+                  type="number"
+                  min={0}
+                  step="any"
+                  value={quickAdd.downpaymentPaid}
+                  onChange={(e) => updateQuickAdd({ downpaymentPaid: e.target.value })}
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-right font-mono text-sm tabular-nums focus:border-blue-600 focus:outline-none"
+                />
+              </label>
+
+              <label className="flex flex-col gap-1">
+                <span className="text-xs font-semibold text-slate-600">Order Status</span>
+                <select
+                  value={quickAdd.status}
+                  onChange={(e) => updateQuickAdd({ status: e.target.value as OrderStatus })}
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
+                >
+                  {ORDER_STATUSES.map((s) => (
+                    <option key={s} value={s}>
+                      {s}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="flex flex-col gap-1 sm:col-span-2 lg:col-span-4">
+                <span className="text-xs font-semibold text-slate-600">Design / Order Notes</span>
+                <input
+                  type="text"
+                  value={quickAdd.notes}
+                  onChange={(e) => updateQuickAdd({ notes: e.target.value })}
+                  placeholder="Optional print specs, pickup instructions, GCash ref..."
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
+                />
+              </label>
+            </div>
+
+            <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDraft((prev) => ({ ...prev, quickAdd: createEmptyQuickAddDraft() }))}
+                className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={!quickAdd.catalogItemId && !quickAdd.customItemName.trim() && quickLayoutNum <= 0}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-4 py-1.5 text-xs font-semibold text-white hover:bg-blue-800 disabled:opacity-45 cursor-pointer"
+              >
+                <Save className="h-3.5 w-3.5" />
+                <span>Save Order to Tracker</span>
+              </button>
+            </div>
+          </form>
+        )}
+
+        {/* Inline Edit Order Details Panel (Draft Persisted Across Close/Reopen) */}
+        {editOrder.orderId && (
+          <form
+            onSubmit={handleSaveEditOrder}
+            className="mb-5 rounded-xl border border-violet-200 bg-violet-50/45 p-4"
+          >
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">
+                  Edit Order Details — {editOrder.invoiceNumber}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Update client info, payment breakdown, dates, or notes directly in Order Tracker.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => updateEditOrder(createEmptyEditOrderDraft())}
+                className="rounded p-1 text-slate-500 hover:bg-violet-100 hover:text-slate-800 cursor-pointer"
+                aria-label="Close edit panel"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <label className="flex flex-col gap-1">
+                <span className="text-xs font-semibold text-slate-600">Customer Name</span>
+                <input
+                  type="text"
+                  value={editOrder.customerName}
+                  onChange={(e) => updateEditOrder({ customerName: e.target.value })}
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
+                />
+              </label>
+
+              <label className="flex flex-col gap-1">
+                <span className="text-xs font-semibold text-slate-600">Contact / Messenger</span>
+                <input
+                  type="text"
+                  value={editOrder.contact}
+                  onChange={(e) => updateEditOrder({ contact: e.target.value })}
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
+                />
+              </label>
+
+              <label className="flex flex-col gap-1">
+                <span className="text-xs font-semibold text-slate-600">Reference #</span>
+                <input
+                  type="text"
+                  value={editOrder.invoiceNumber}
+                  onChange={(e) => updateEditOrder({ invoiceNumber: e.target.value })}
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
+                />
+              </label>
+
+              <label className="flex flex-col gap-1">
+                <span className="text-xs font-semibold text-slate-600">Document Header</span>
+                <select
+                  value={editOrder.documentType}
+                  onChange={(e) =>
+                    updateEditOrder({
+                      documentType: e.target.value as 'Quotation' | 'Sales Invoice',
+                    })
+                  }
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
+                >
+                  <option value="Quotation">Order Summary &amp; Payment Note</option>
+                  <option value="Sales Invoice">Acknowledgement Receipt</option>
+                </select>
+              </label>
+
+              <label className="flex flex-col gap-1">
+                <span className="text-xs font-semibold text-slate-600">Order Date</span>
+                <input
+                  type="date"
+                  value={editOrder.orderDate}
+                  onChange={(e) => updateEditOrder({ orderDate: e.target.value })}
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
+                />
+              </label>
+
+              <label className="flex flex-col gap-1">
+                <span className="text-xs font-semibold text-slate-600">Due Date</span>
+                <input
+                  type="date"
+                  value={editOrder.dueDate}
+                  onChange={(e) => updateEditOrder({ dueDate: e.target.value })}
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm tabular-nums focus:border-blue-600 focus:outline-none"
+                />
+              </label>
+
+              <label className="flex flex-col gap-1">
+                <span className="text-xs font-semibold text-slate-600">Fulfillment Method</span>
+                <select
+                  value={editOrder.deliveryMethod}
+                  onChange={(e) =>
+                    updateEditOrder({
+                      deliveryMethod: e.target.value as CustomerDetails['deliveryMethod'],
+                    })
+                  }
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
+                >
+                  {DELIVERY_METHODS.map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="flex flex-col gap-1">
+                <span className="text-xs font-semibold text-slate-600">Status</span>
+                <select
+                  value={editOrder.status}
+                  onChange={(e) => updateEditOrder({ status: e.target.value as OrderStatus })}
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
+                >
+                  {ORDER_STATUSES.map((s) => (
+                    <option key={s} value={s}>
+                      {s}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="flex flex-col gap-1">
+                <span className="text-xs font-semibold text-slate-600">Downpayment Paid (₱)</span>
+                <input
+                  type="number"
+                  min={0}
+                  step="any"
+                  value={editOrder.downpaymentPaid}
+                  onChange={(e) => updateEditOrder({ downpaymentPaid: e.target.value })}
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-right font-mono text-sm tabular-nums focus:border-blue-600 focus:outline-none"
+                />
+              </label>
+
+              <label className="flex flex-col gap-1">
+                <span className="text-xs font-semibold text-slate-600">Delivery / Final Paid (₱)</span>
+                <input
+                  type="number"
+                  min={0}
+                  step="any"
+                  value={editOrder.deliveryPaidAmount}
+                  onChange={(e) => updateEditOrder({ deliveryPaidAmount: e.target.value })}
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-right font-mono text-sm tabular-nums focus:border-blue-600 focus:outline-none"
+                />
+              </label>
+
+              <label className="flex flex-col gap-1 sm:col-span-2">
+                <span className="text-xs font-semibold text-slate-600">Notes / Specifications</span>
+                <input
+                  type="text"
+                  value={editOrder.notes}
+                  onChange={(e) => updateEditOrder({ notes: e.target.value })}
+                  placeholder="Design notes, pickup schedule, reference..."
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
+                />
+              </label>
+            </div>
+
+            <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => updateEditOrder(createEmptyEditOrderDraft())}
+                className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-violet-700 px-4 py-1.5 text-xs font-semibold text-white hover:bg-violet-800 cursor-pointer"
+              >
+                <Save className="h-3.5 w-3.5" />
+                <span>Save Order Changes</span>
+              </button>
+            </div>
+          </form>
+        )}
 
         {/* Dedicated Search Bar */}
         <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -254,7 +1011,7 @@ export const OrderTrackerView: React.FC<OrderTrackerViewProps> = ({
               aria-label="Search orders by client name or invoice number"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search by client name or invoice # (e.g. Sugbo, PP-2026...)"
+              placeholder="Search by client name, notes, or invoice # (e.g. Sugbo, PP-2026...)"
               className="w-full rounded-lg border border-slate-200 bg-slate-50/60 py-2 pr-9 pl-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:bg-white focus:outline-none"
             />
             {searchQuery && (
@@ -315,17 +1072,17 @@ export const OrderTrackerView: React.FC<OrderTrackerViewProps> = ({
             </p>
             <p className="mt-1 text-xs text-slate-500">
               {orders.length === 0
-                ? 'Build a quote in the calculator and click Save to Tracker to log orders for Excel export.'
+                ? 'Click Quick Add Order above or build a quote in the calculator to log orders.'
                 : 'Try adjusting your client name, invoice number, or status filter.'}
             </p>
             {orders.length === 0 ? (
               <button
                 type="button"
-                onClick={onStartNewQuote}
+                onClick={handleToggleQuickAdd}
                 className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800 cursor-pointer"
               >
                 <Plus className="h-3.5 w-3.5" />
-                <span>Create Quote</span>
+                <span>Quick Add Order</span>
               </button>
             ) : (
               <button
@@ -357,8 +1114,16 @@ export const OrderTrackerView: React.FC<OrderTrackerViewProps> = ({
               </thead>
               <tbody className="divide-y divide-slate-100 text-sm">
                 {filteredOrders.map((order) => {
-                  const balance = Math.max(0, order.totals.grandTotal - order.dpPaidAmount);
-                  const isSettled = balance <= 0.01 && order.totals.grandTotal > 0;
+                  const payments = resolveOrderPayments({
+                    grandTotal: order.totals.grandTotal,
+                    requiredDownpayment: order.totals.requiredDownpayment,
+                    dpPaidAmount: order.dpPaidAmount,
+                    downpaymentPaid: order.downpaymentPaid,
+                    deliveryPaidAmount: order.deliveryPaidAmount,
+                    status: order.status,
+                  });
+                  const balance = payments.remainingBalance;
+                  const isSettled = payments.isFullyPaid;
                   const firstItems = order.totals.lines
                     .slice(0, 2)
                     .map((l) => `${l.qty}× ${l.item.name}`)
@@ -387,6 +1152,11 @@ export const OrderTrackerView: React.FC<OrderTrackerViewProps> = ({
                           {firstItems || 'Custom Fee Only'}
                           {extraCount > 0 ? ` +${extraCount} more` : ''}
                         </div>
+                        {order.customer.notes && (
+                          <div className="mt-0.5 text-[11px] text-slate-400">
+                            {order.customer.notes}
+                          </div>
+                        )}
                       </td>
 
                       <td className="px-2 py-3 align-top text-xs text-slate-700 tabular-nums">
@@ -411,9 +1181,21 @@ export const OrderTrackerView: React.FC<OrderTrackerViewProps> = ({
                             <input
                               type="number"
                               min={0}
-                              step="10"
+                              step="any"
                               value={paymentDraft}
                               onChange={(e) => setPaymentDraft(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  commitPayment(order.id);
+                                } else if (e.key === 'Escape') {
+                                  setDraft((prev) => ({
+                                    ...prev,
+                                    editingPaymentId: null,
+                                    paymentDraft: '',
+                                  }));
+                                }
+                              }}
                               className="w-24 rounded border border-blue-500 px-2 py-1 text-right font-mono text-xs tabular-nums focus:outline-none"
                             />
                             <button
@@ -425,58 +1207,46 @@ export const OrderTrackerView: React.FC<OrderTrackerViewProps> = ({
                             </button>
                           </div>
                         ) : (
-                          (() => {
-                            const payments = resolveOrderPayments({
-                              grandTotal: order.totals.grandTotal,
-                              requiredDownpayment: order.totals.requiredDownpayment,
-                              dpPaidAmount: order.dpPaidAmount,
-                              downpaymentPaid: order.downpaymentPaid,
-                              deliveryPaidAmount: order.deliveryPaidAmount,
-                              status: order.status,
-                            });
-                            return (
-                              <div>
-                                <div className="font-mono text-xs font-semibold text-violet-700 tabular-nums">
-                                  Received: {formatPHP(payments.totalReceived)}
-                                </div>
-                                {payments.totalReceived > 0 && (
-                                  <div className="mt-0.5 font-mono text-[11px] text-slate-500 tabular-nums">
-                                    DP {formatPHP(payments.downpaymentPaid)}
-                                    {payments.deliveryPaidAmount > 0
-                                      ? ` · Deliv ${formatPHP(payments.deliveryPaidAmount)}`
-                                      : ''}
-                                  </div>
-                                )}
-                                <div className="mt-0.5 flex items-center justify-end gap-2 text-[11px]">
-                                  <span
-                                    className={`font-mono tabular-nums ${
-                                      isSettled ? 'font-semibold text-emerald-600' : 'text-slate-500'
-                                    }`}
-                                  >
-                                    {isSettled ? 'Fully Paid' : `Bal: ${formatPHP(balance)}`}
-                                  </span>
-                                  <button
-                                    type="button"
-                                    onClick={() => startEditPayment(order)}
-                                    className="font-semibold text-blue-700 hover:underline cursor-pointer"
-                                  >
-                                    Edit
-                                  </button>
-                                  {!isSettled && (
-                                    <button
-                                      type="button"
-                                      title="Mark full balance paid"
-                                      onClick={() => onUpdatePayment(order.id, order.totals.grandTotal)}
-                                      className="inline-flex items-center gap-0.5 font-semibold text-emerald-700 hover:underline cursor-pointer"
-                                    >
-                                      <CheckCircle2 className="h-3 w-3" />
-                                      <span>Settle</span>
-                                    </button>
-                                  )}
-                                </div>
+                          <div>
+                            <div className="font-mono text-xs font-semibold text-violet-700 tabular-nums">
+                              Received: {formatPHP(payments.totalReceived)}
+                            </div>
+                            {payments.totalReceived > 0 && (
+                              <div className="mt-0.5 font-mono text-[11px] text-slate-500 tabular-nums">
+                                DP {formatPHP(payments.downpaymentPaid)}
+                                {payments.deliveryPaidAmount > 0
+                                  ? ` · Deliv ${formatPHP(payments.deliveryPaidAmount)}`
+                                  : ''}
                               </div>
-                            );
-                          })()
+                            )}
+                            <div className="mt-0.5 flex items-center justify-end gap-2 text-[11px]">
+                              <span
+                                className={`font-mono tabular-nums ${
+                                  isSettled ? 'font-semibold text-emerald-600' : 'text-slate-500'
+                                }`}
+                              >
+                                {isSettled ? 'Fully Paid' : `Bal: ${formatPHP(balance)}`}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => startEditPayment(order)}
+                                className="font-semibold text-blue-700 hover:underline cursor-pointer"
+                              >
+                                Edit
+                              </button>
+                              {!isSettled && (
+                                <button
+                                  type="button"
+                                  title="Mark full balance paid"
+                                  onClick={() => onUpdatePayment(order.id, order.totals.grandTotal)}
+                                  className="inline-flex items-center gap-0.5 font-semibold text-emerald-700 hover:underline cursor-pointer"
+                                >
+                                  <CheckCircle2 className="h-3 w-3" />
+                                  <span>Settle</span>
+                                </button>
+                              )}
+                            </div>
+                          </div>
                         )}
                       </td>
 
@@ -503,7 +1273,17 @@ export const OrderTrackerView: React.FC<OrderTrackerViewProps> = ({
                         <div className="inline-flex items-center gap-1">
                           <button
                             type="button"
-                            title="Open Printable Invoice"
+                            title="Edit Order Details"
+                            onClick={() => handleOpenEditOrder(order)}
+                            className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                            <span>Edit</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            title="Open Printable Receipt / Summary"
                             onClick={() => onViewInvoice(order)}
                             className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
                           >

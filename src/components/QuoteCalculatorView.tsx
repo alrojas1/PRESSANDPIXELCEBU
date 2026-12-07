@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo } from 'react';
 import { Minus, Plus, RotateCcw, Search, Trash2 } from 'lucide-react';
 import { PRODUCT_CATEGORIES } from '../data/defaultCatalog';
 import {
@@ -9,7 +9,8 @@ import {
   QuoteTotals,
   ShopProfile,
 } from '../types/printshop';
-import { calcAutoUnitPrice, formatPHP, getEffectiveUnitPrice } from '../utils/formatters';
+import { formatPHP, getEffectiveUnitPrice, getItemFloorStatus } from '../utils/formatters';
+import { usePersistedSectionState } from '../utils/storage';
 
 interface QuoteCalculatorViewProps {
   shop: ShopProfile;
@@ -30,6 +31,26 @@ interface QuoteCalculatorViewProps {
   totals: QuoteTotals;
 }
 
+interface CalculatorDraft extends Record<string, unknown> {
+  selectedCategory: 'All' | ProductCategory;
+  searchQuery: string;
+  showActiveOnly: boolean;
+  customName: string;
+  customCost: string;
+  customPrice: string;
+  customQty: string;
+}
+
+const DEFAULT_CALCULATOR_DRAFT: CalculatorDraft = {
+  selectedCategory: 'All',
+  searchQuery: '',
+  showActiveOnly: false,
+  customName: '',
+  customCost: '',
+  customPrice: '',
+  customQty: '1',
+};
+
 export const QuoteCalculatorView: React.FC<QuoteCalculatorViewProps> = ({
   shop,
   onUpdateShop,
@@ -48,15 +69,33 @@ export const QuoteCalculatorView: React.FC<QuoteCalculatorViewProps> = ({
   onDeleteCustomItem,
   totals,
 }) => {
-  const [selectedCategory, setSelectedCategory] = useState<'All' | ProductCategory>('All');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [showActiveOnly, setShowActiveOnly] = useState(false);
+  const [draft, setDraft] = usePersistedSectionState<CalculatorDraft>(
+    'calculator',
+    DEFAULT_CALCULATOR_DRAFT
+  );
+  const {
+    selectedCategory,
+    searchQuery,
+    showActiveOnly,
+    customName,
+    customCost,
+    customPrice,
+    customQty,
+  } = draft;
 
-  // Custom item form state
-  const [customName, setCustomName] = useState('');
-  const [customCost, setCustomCost] = useState('');
-  const [customPrice, setCustomPrice] = useState('');
-  const [customQty, setCustomQty] = useState('1');
+  const setSelectedCategory = (val: 'All' | ProductCategory) =>
+    setDraft((prev) => ({ ...prev, selectedCategory: val }));
+  const setSearchQuery = (val: string) =>
+    setDraft((prev) => ({ ...prev, searchQuery: val }));
+  const setShowActiveOnly = (val: boolean | ((prev: boolean) => boolean)) =>
+    setDraft((prev) => ({
+      ...prev,
+      showActiveOnly: typeof val === 'function' ? val(prev.showActiveOnly) : val,
+    }));
+  const setCustomName = (val: string) => setDraft((prev) => ({ ...prev, customName: val }));
+  const setCustomCost = (val: string) => setDraft((prev) => ({ ...prev, customCost: val }));
+  const setCustomPrice = (val: string) => setDraft((prev) => ({ ...prev, customPrice: val }));
+  const setCustomQty = (val: string) => setDraft((prev) => ({ ...prev, customQty: val }));
 
   const filteredCatalog = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -109,10 +148,13 @@ export const QuoteCalculatorView: React.FC<QuoteCalculatorViewProps> = ({
     };
 
     onAddCustomItem(newItem, parsedQty);
-    setCustomName('');
-    setCustomCost('');
-    setCustomPrice('');
-    setCustomQty('1');
+    setDraft((prev) => ({
+      ...prev,
+      customName: '',
+      customCost: '',
+      customPrice: '',
+      customQty: '1',
+    }));
   };
 
   const maxChartTotal = useMemo(
@@ -261,11 +303,42 @@ export const QuoteCalculatorView: React.FC<QuoteCalculatorViewProps> = ({
 
       {/* Markup, Bulk Discounts, Layout Fee & Rush Controls */}
       <section className="rounded-xl border border-slate-200 bg-white p-5">
-        <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-base font-bold text-slate-900">Markup, Bulk Discounts, Layout &amp; Rush Fee</h2>
-          <span className="text-xs text-slate-500 tabular-nums">
-            Retail = Cost × (1 + {pricing.retailMarkup}%) · {pricing.bulkDiscount10 ?? 15}% off at 10–49 pcs · {pricing.bulkDiscount50 ?? 30}% off at 50+ pcs
-          </span>
+        <div className="mb-3.5 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-bold text-slate-900">
+              Pricing Tier Mode, Bulk Discounts, Layout &amp; Rush Fee
+            </h2>
+            <span className="text-xs text-slate-500 tabular-nums">
+              {(pricing.customerType ?? 'direct') === 'reseller'
+                ? 'Reseller Tiers active: uses Master Sheet 1–9, 10–50, and 51+ partner rates'
+                : `Direct Client rates active · ${pricing.bulkDiscount10 ?? 15}% off at 10–49 pcs · ${pricing.bulkDiscount50 ?? 30}% off at 50+ pcs`}
+            </span>
+          </div>
+
+          <div className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-100 p-0.5">
+            {(
+              [
+                { id: 'direct', label: 'Direct Client' },
+                { id: 'reseller', label: 'Reseller / Partner' },
+              ] as const
+            ).map((mode) => {
+              const active = (pricing.customerType ?? 'direct') === mode.id;
+              return (
+                <button
+                  key={mode.id}
+                  type="button"
+                  onClick={() => onChangePricing({ ...pricing, customerType: mode.id })}
+                  className={`rounded-md px-3 py-1 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    active
+                      ? 'bg-white text-blue-800 shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {mode.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
@@ -647,7 +720,7 @@ export const QuoteCalculatorView: React.FC<QuoteCalculatorViewProps> = ({
             <input
               type="number"
               min={0}
-              step="0.5"
+              step="any"
               value={customCost}
               onChange={(e) => setCustomCost(e.target.value)}
               placeholder="0.00"
@@ -765,9 +838,11 @@ export const QuoteCalculatorView: React.FC<QuoteCalculatorViewProps> = ({
                     qty,
                     pricing
                   );
-                  const autoPrice = item.priceTiers?.length
-                    ? getEffectiveUnitPrice({ ...item, manualPrice: null }, qty, pricing).unitPrice
-                    : calcAutoUnitPrice(item.cost, qty, pricing);
+                  const autoPrice = getEffectiveUnitPrice(
+                    { ...item, manualPrice: null },
+                    qty,
+                    pricing
+                  ).unitPrice;
                   const lineTotal = unitPrice * qty;
                   const lineCost = item.cost * qty;
                   const lineProfit = lineTotal - lineCost;
@@ -906,40 +981,71 @@ export const QuoteCalculatorView: React.FC<QuoteCalculatorViewProps> = ({
                       </td>
 
                       <td className="px-2 py-2.5 text-right">
-                        <input
-                          type="number"
-                          min={0}
-                          step="0.5"
-                          aria-label={`${item.name} unit cost`}
-                          value={item.cost}
-                          onChange={(e) =>
-                            onUpdateCatalogItem(item.id, {
-                              cost: Math.max(0, Number(e.target.value) || 0),
-                            })
-                          }
-                          className="w-24 rounded border border-slate-200 bg-white px-2 py-1 text-right font-mono text-xs font-semibold text-slate-700 tabular-nums focus:border-blue-600 focus:outline-none"
-                        />
+                        <div className="flex flex-col items-end">
+                          <input
+                            type="number"
+                            min={0}
+                            step="any"
+                            aria-label={`${item.name} unit cost`}
+                            value={item.cost}
+                            onChange={(e) =>
+                              onUpdateCatalogItem(item.id, {
+                                cost: Math.max(0, Number(e.target.value) || 0),
+                              })
+                            }
+                            className="w-24 rounded border border-slate-200 bg-white px-2 py-1 text-right font-mono text-xs font-semibold text-slate-700 tabular-nums focus:border-blue-600 focus:outline-none"
+                          />
+                          {typeof item.blankCost === 'number' && (
+                            <span className="mt-0.5 text-[10px] text-slate-400 tabular-nums">
+                              Blank {formatPHP(item.blankCost)}
+                            </span>
+                          )}
+                        </div>
                       </td>
 
                       <td className="px-2 py-2.5 text-right">
-                        <input
-                          type="number"
-                          min={0}
-                          step="any"
-                          aria-label={`${item.name} unit selling price`}
-                          value={unitPrice}
-                          onChange={(e) => {
-                            const raw = e.target.value.trim();
-                            if (raw === '') {
-                              onUpdateCatalogItem(item.id, { manualPrice: null });
-                            } else {
-                              onUpdateCatalogItem(item.id, {
-                                manualPrice: Math.max(0, Number(raw) || 0),
-                              });
-                            }
-                          }}
-                          className="w-24 rounded border border-slate-200 bg-white px-2 py-1 text-right font-mono text-xs font-bold text-slate-900 tabular-nums focus:border-blue-600 focus:outline-none"
-                        />
+                        {(() => {
+                          const floorCheck = getItemFloorStatus(
+                            item,
+                            unitPrice,
+                            pricing.customerType ?? 'direct'
+                          );
+                          return (
+                            <div className="flex flex-col items-end">
+                              <input
+                                type="number"
+                                min={0}
+                                step="any"
+                                aria-label={`${item.name} unit selling price`}
+                                value={unitPrice}
+                                onChange={(e) => {
+                                  const raw = e.target.value.trim();
+                                  if (raw === '') {
+                                    onUpdateCatalogItem(item.id, { manualPrice: null });
+                                  } else {
+                                    onUpdateCatalogItem(item.id, {
+                                      manualPrice: Math.max(0, Number(raw) || 0),
+                                    });
+                                  }
+                                }}
+                                className={`w-24 rounded border bg-white px-2 py-1 text-right font-mono text-xs font-bold tabular-nums focus:border-blue-600 focus:outline-none ${
+                                  floorCheck.isBelowFloor
+                                    ? 'border-amber-400 text-amber-800'
+                                    : 'border-slate-200 text-slate-900'
+                                }`}
+                              />
+                              {floorCheck.isBelowFloor && floorCheck.minFloor !== null ? (
+                                <span className="mt-0.5 text-[10px] font-semibold text-amber-700 tabular-nums">
+                                  Below floor {formatPHP(floorCheck.minFloor)}
+                                </span>
+                              ) : floorCheck.msrp !== null ? (
+                                <span className="mt-0.5 text-[10px] text-emerald-700 tabular-nums">
+                                  MSRP {formatPHP(floorCheck.msrp)}
+                                </span>
+                              ) : null}
+                            </div>
+                          );
+                        })()}
                       </td>
 
                       <td className="px-2 py-2.5 text-right font-mono text-xs font-bold text-slate-900 tabular-nums">

@@ -1,5 +1,7 @@
 import React from 'react';
+import { OFFICIAL_LOGO_URL } from '../data/defaultCatalog';
 import { ActiveTab } from '../types/printshop';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface TopBarProps {
   activeTab: ActiveTab;
@@ -7,6 +9,7 @@ interface TopBarProps {
   onPrimarySave: () => void;
   orderCount: number;
   activeItemCount: number;
+  logoUrl?: string | null;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -15,24 +18,33 @@ export const TopBar: React.FC<TopBarProps> = ({
   onPrimarySave,
   orderCount,
   activeItemCount,
+  logoUrl,
 }) => {
   const navItems: { id: ActiveTab; label: string }[] = [
     { id: 'calculator', label: 'Quote Calculator' },
     { id: 'invoice', label: 'Invoice Preview' },
     { id: 'orders', label: `Order Tracker (${orderCount})` },
     { id: 'inventory', label: 'Inventory' },
+    { id: 'master', label: 'Master Pricing' },
     { id: 'settings', label: 'Shop Settings' },
   ];
 
+  const resolvedLogo = logoUrl || OFFICIAL_LOGO_URL;
+
   return (
     <header className="no-print sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-sm">
-      <div className="mx-auto flex max-w-[1280px] items-center justify-between gap-8 px-4 py-3.5 sm:px-6">
+      <div className="mx-auto flex max-w-[1280px] items-center justify-between gap-6 px-4 py-3 sm:px-6">
         <button
           type="button"
           onClick={() => onSelectTab('calculator')}
-          className="font-display text-lg font-extrabold tracking-tight text-slate-900 whitespace-nowrap shrink-0 cursor-pointer hover:text-blue-700 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+          className="inline-flex items-center gap-2.5 font-display text-lg font-extrabold tracking-tight text-slate-900 whitespace-nowrap shrink-0 cursor-pointer hover:text-blue-700 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
         >
-          Press &amp; Pixel Cebu
+          <img
+            src={resolvedLogo}
+            alt="Press & Pixel Cebu logo"
+            className="h-9 w-9 rounded-lg border border-slate-200 bg-white object-cover shadow-2xs"
+          />
+          <span>Press &amp; Pixel Cebu</span>
         </button>
 
         <nav
@@ -65,7 +77,8 @@ export const TopBar: React.FC<TopBarProps> = ({
           })}
         </nav>
 
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
+          <PWAInstallButton variant="header" />
           <button
             type="button"
             onClick={onPrimarySave}
