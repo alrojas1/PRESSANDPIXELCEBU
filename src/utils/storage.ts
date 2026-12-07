@@ -19,6 +19,14 @@ export const STORAGE_KEYS = {
   META: 'ppc_sub_meta_v2',
 } as const;
 
+const LEGACY_STORAGE_KEYS = [
+  'ppc_sub_shop_v1',
+  'ppc_sub_catalog_v1',
+  'ppc_sub_orders_v1',
+  'ppc_sub_orders_seeded_v1',
+  'ppc_sub_session_v1',
+];
+
 export interface ActiveSessionState {
   activeTab: ActiveTab;
   editingOrderId: string | null;
@@ -52,6 +60,7 @@ type TimestampMap = Record<string, number>;
 let idbWriteQueue: Promise<void> = Promise.resolve();
 let pendingIdbMeta: TimestampMap = {};
 let draftsMemoryCache: Record<string, unknown> | null = null;
+let cachedDbPromise: Promise<IDBDatabase | null> | null = null;
 
 function readLocalTimestamps(): TimestampMap {
   if (typeof window === 'undefined') return {};
@@ -80,11 +89,56 @@ export function getLocalKeyTimestamp(key: string): number {
   return readLocalTimestamps()[key] ?? 0;
 }
 
+export function compactSavedOrders(list: SavedOrder[]): SavedOrder[] {
+  return list.map((order) => {
+    if (!order || !Array.isArray(order.catalogSnapshot)) return order;
+    const qtyMap = order.quantities || {};
+    const activeIds = new Set(Object.keys(qtyMap).filter((id) => (qtyMap[id] || 0) > 0));
+    if (order.catalogSnapshot.length <= activeIds.size + 2) return order;
+    return {
+      ...order,
+      catalogSnapshot: order.catalogSnapshot.filter((c) => activeIds.has(c.id)),
+    };
+  });
+}
+
+export function getMaxOrderUpdatedAt(list: SavedOrder[]): number {
+  let maxTs = 0;
+  for (const order of list) {
+    const parsed = Date.parse(order?.updatedAt || order?.createdAt || '');
+    if (!Number.isNaN(parsed) && parsed > maxTs) {
+      maxTs = parsed;
+    }
+  }
+  return maxTs;
+}
+
+export function freeLegacyLocalStorageQuota(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    for (const legacyKey of LEGACY_STORAGE_KEYS) {
+      window.localStorage.removeItem(legacyKey);
+    }
+    const rawOrders = window.localStorage.getItem(STORAGE_KEYS.ORDERS);
+    if (rawOrders && rawOrders.length > 60_000) {
+      const parsed = JSON.parse(rawOrders);
+      if (Array.isArray(parsed)) {
+        const compacted = compactSavedOrders(parsed as SavedOrder[]);
+        window.localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(compacted));
+      }
+    }
+  } catch {
+    // Ignore cleanup errors
+  }
+}
+
 function openIdb(): Promise<IDBDatabase | null> {
   if (typeof window === 'undefined' || !('indexedDB' in window)) {
     return Promise.resolve(null);
   }
-  return new Promise((resolve) => {
+  if (cachedDbPromise) return cachedDbPromise;
+
+  cachedDbPromise = new Promise((resolve) => {
     try {
       const request = window.indexedDB.open(IDB_NAME, IDB_VERSION);
       request.onupgradeneeded = () => {
@@ -93,12 +147,28 @@ function openIdb(): Promise<IDBDatabase | null> {
           db.createObjectStore(IDB_STORE);
         }
       };
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => resolve(null);
+      request.onsuccess = () => {
+        const db = request.result;
+        db.onclose = () => {
+          cachedDbPromise = null;
+        };
+        db.onversionchange = () => {
+          db.close();
+          cachedDbPromise = null;
+        };
+        resolve(db);
+      };
+      request.onerror = () => {
+        cachedDbPromise = null;
+        resolve(null);
+      };
     } catch {
+      cachedDbPromise = null;
       resolve(null);
     }
   });
+
+  return cachedDbPromise;
 }
 
 export function idbMirrorSet(
@@ -137,13 +207,12 @@ export function idbMirrorSet(
           tx.onabort = () => resolve();
         });
       } catch {
-        // Ignore IndexedDB write failures in restricted contexts
-      } finally {
-        db.close();
+        // Reset cached handle if connection became invalid
+        cachedDbPromise = null;
       }
     })
     .catch(() => {
-      // Keep queue alive even after an unexpected error
+      cachedDbPromise = null;
     });
 
   return idbWriteQueue;
@@ -161,9 +230,8 @@ export async function idbMirrorGet<T>(key: string): Promise<T | null> {
       req.onerror = () => resolve(null);
     });
   } catch {
+    cachedDbPromise = null;
     return null;
-  } finally {
-    db.close();
   }
 }
 
@@ -191,12 +259,20 @@ export function writeStorageJson(
   const ts = Date.now();
   let ok = false;
   if (typeof window !== 'undefined') {
+    const serialized = JSON.stringify(value);
     try {
-      window.localStorage.setItem(key, JSON.stringify(value));
+      window.localStorage.setItem(key, serialized);
       writeLocalTimestamp(key, ts);
       ok = true;
     } catch {
-      ok = false;
+      freeLegacyLocalStorageQuota();
+      try {
+        window.localStorage.setItem(key, serialized);
+        writeLocalTimestamp(key, ts);
+        ok = true;
+      } catch {
+        ok = false;
+      }
     }
   }
   if (mirrorToIdb) {
@@ -231,7 +307,7 @@ export async function recoverDraftsFromIdb(): Promise<void> {
   const idbMeta = await idbGetTimestamps();
   const idbTs = idbMeta[STORAGE_KEYS.UI_DRAFTS] ?? 0;
 
-  if (existing && idbTs <= localTs) {
+  if (existing && (localTs === 0 || idbTs <= localTs)) {
     draftsMemoryCache = { ...existing, ...(draftsMemoryCache ?? {}) };
     return;
   }

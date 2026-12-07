@@ -12,6 +12,7 @@ interface BrandBannerProps {
   onCopyQuote: () => void;
   onOpenInvoice: () => void;
   onSaveOrder: () => void;
+  onSaveAsNewOrder: () => void;
   onResetDefaultQuote: () => void;
   onClearAll: () => void;
 }
@@ -40,6 +41,7 @@ export const BrandBanner: React.FC<BrandBannerProps> = ({
   onCopyQuote,
   onOpenInvoice,
   onSaveOrder,
+  onSaveAsNewOrder,
   onResetDefaultQuote,
   onClearAll,
 }) => {
@@ -121,6 +123,18 @@ export const BrandBanner: React.FC<BrandBannerProps> = ({
               <Save className="h-3.5 w-3.5" />
               <span>{editingOrderId ? 'Update Order' : 'Save to Tracker'}</span>
             </button>
+
+            {editingOrderId && (
+              <button
+                type="button"
+                onClick={onSaveAsNewOrder}
+                disabled={!hasItems}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300/45 bg-amber-600 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-amber-500 disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Save className="h-3.5 w-3.5" />
+                <span>Save as New</span>
+              </button>
+            )}
 
             <button
               type="button"

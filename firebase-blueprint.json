@@ -1,0 +1,357 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Authenticated studio operator profile stored at the root of user workspace.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "displayName", "createdAt", "updatedAt"]
+    },
+    "ShopProfileDoc": {
+      "title": "ShopProfileDoc",
+      "description": "Studio branding, Cebu contact info, and GCash/Maya payment instructions.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "businessName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "subBrand": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "tagline": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "address": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "accountName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "gcashNumber": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "mayaNumber": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "leadTimeNote": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "invoicePrefix": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "clientUpdatedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "businessName",
+        "subBrand",
+        "tagline",
+        "address",
+        "phone",
+        "email",
+        "accountName",
+        "gcashNumber",
+        "mayaNumber",
+        "leadTimeNote",
+        "invoicePrefix",
+        "clientUpdatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "OrderRecord": {
+      "title": "OrderRecord",
+      "description": "Persisted print-shop quote, acknowledgement receipt, and payment tracker record.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "invoiceNumber": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "documentType": {
+          "type": "string",
+          "enum": ["Quotation", "Sales Invoice"]
+        },
+        "customerName": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "customerContact": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "orderDate": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "dueDate": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "deliveryMethod": {
+          "type": "string",
+          "enum": [
+            "Pickup (Cebu Studio)",
+            "Lalamove / Maxim",
+            "GrabExpress",
+            "LBC / J&T Nationwide"
+          ]
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "lineItems": {
+          "type": "array",
+          "description": "Bounded summary line items (max 100 entries)."
+        },
+        "quantities": {
+          "type": "object",
+          "description": "Map of catalog item ID to ordered quantity."
+        },
+        "stockDeducted": {
+          "type": "object",
+          "description": "Map of catalog item ID to inventory units already deducted."
+        },
+        "pricing": {
+          "type": "object",
+          "description": "Pricing tier and fee configuration snapshot."
+        },
+        "totals": {
+          "type": "object",
+          "description": "Computed subtotal, fees, grand total, downpayment, and profit."
+        },
+        "dpPaidAmount": {
+          "type": "number"
+        },
+        "downpaymentPaid": {
+          "type": "number"
+        },
+        "deliveryPaidAmount": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "Quoted (Pending DP)",
+            "50% DP Paid — In Production",
+            "Ready for Pickup / Delivery",
+            "Fully Paid — Completed",
+            "Cancelled"
+          ]
+        },
+        "clientCreatedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "clientUpdatedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "id",
+        "invoiceNumber",
+        "documentType",
+        "customerName",
+        "customerContact",
+        "orderDate",
+        "dueDate",
+        "deliveryMethod",
+        "notes",
+        "lineItems",
+        "quantities",
+        "stockDeducted",
+        "pricing",
+        "totals",
+        "dpPaidAmount",
+        "downpaymentPaid",
+        "deliveryPaidAmount",
+        "status",
+        "clientCreatedAt",
+        "clientUpdatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CatalogOverride": {
+      "title": "CatalogOverride",
+      "description": "Inventory and inline pricing override for a catalog or custom sublimation product.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "unitLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "cost": {
+          "type": "number"
+        },
+        "blankCost": {
+          "type": "number"
+        },
+        "defaultQty": {
+          "type": "number"
+        },
+        "manualPrice": {
+          "type": "number"
+        },
+        "stockQty": {
+          "type": "number"
+        },
+        "lowStockThreshold": {
+          "type": "number"
+        },
+        "soldCount": {
+          "type": "number"
+        },
+        "isCustom": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "id",
+        "name",
+        "category",
+        "unitLabel",
+        "cost",
+        "defaultQty",
+        "stockQty",
+        "lowStockThreshold",
+        "soldCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Root user account document anchoring per-user workspace subcollections."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/ShopProfileDoc" },
+      "description": "PII-isolated shop profile and payment account configuration."
+    },
+    "/users/{userId}/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/OrderRecord" },
+      "description": "Per-user saved print quotes, acknowledgement receipts, and payment status logs."
+    },
+    "/users/{userId}/catalog/{itemId}": {
+      "schema": { "$ref": "#/entities/CatalogOverride" },
+      "description": "Per-user inventory stock levels, blank costs, and custom print items."
+    }
+  }
+}

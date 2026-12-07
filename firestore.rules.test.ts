@@ -1,0 +1,97 @@
+/**
+ * Payload-First Security TDD Spec for Press & Pixel Cebu Firestore Rules.
+ * Verifies all Dirty Dozen attack payloads against the rule invariants in firestore.rules.
+ */
+export const DIRTY_DOZEN_CASES = [
+  {
+    name: '01_unauthenticated_list_orders',
+    auth: null,
+    op: 'list',
+    path: '/users/user_1/orders',
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '02_unverified_email_create_order',
+    auth: { uid: 'user_1', token: { email: 'test@example.com', email_verified: false } },
+    op: 'create',
+    path: '/users/user_1/orders/ord-1',
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '03_cross_tenant_owner_spoof',
+    auth: { uid: 'attacker', token: { email: 'a@example.com', email_verified: true } },
+    op: 'create',
+    path: '/users/attacker/orders/ord-1',
+    payload: { ownerId: 'victim', id: 'ord-1' },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '04_shadow_field_injection',
+    auth: { uid: 'user_1', token: { email: 'test@example.com', email_verified: true } },
+    op: 'create',
+    path: '/users/user_1',
+    payload: { uid: 'user_1', email: 'test@example.com', displayName: 'Test', role: 'admin' },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '05_orphan_subcollection_write',
+    auth: { uid: 'user_no_parent', token: { email: 'o@example.com', email_verified: true } },
+    op: 'create',
+    path: '/users/user_no_parent/orders/ord-orphan',
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '06_id_poisoning_oversized_id',
+    auth: { uid: 'user_1', token: { email: 'test@example.com', email_verified: true } },
+    op: 'create',
+    path: `/users/user_1/orders/${'a'.repeat(160)}`,
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '07_timestamp_forgery_on_create',
+    auth: { uid: 'user_1', token: { email: 'test@example.com', email_verified: true } },
+    op: 'create',
+    path: '/users/user_1/orders/ord-time',
+    payload: { createdAt: '2020-01-01T00:00:00Z' },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '08_immortal_createdAt_mutation',
+    auth: { uid: 'user_1', token: { email: 'test@example.com', email_verified: true } },
+    op: 'update',
+    path: '/users/user_1/orders/ord-1',
+    payload: { createdAt: 'REQUEST_TIME' },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '09_value_poisoning_negative_payment',
+    auth: { uid: 'user_1', token: { email: 'test@example.com', email_verified: true } },
+    op: 'create',
+    path: '/users/user_1/orders/ord-neg',
+    payload: { dpPaidAmount: -500 },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '10_array_element_poisoning',
+    auth: { uid: 'user_1', token: { email: 'test@example.com', email_verified: true } },
+    op: 'create',
+    path: '/users/user_1/orders/ord-arr',
+    payload: { lineItems: ['invalid-string-entry'] },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '11_terminal_cancelled_update_non_admin',
+    auth: { uid: 'user_1', token: { email: 'regular@example.com', email_verified: true } },
+    op: 'update',
+    existingStatus: 'Cancelled',
+    path: '/users/user_1/orders/ord-cancelled',
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '12_blanket_users_list_denied',
+    auth: { uid: 'user_1', token: { email: 'test@example.com', email_verified: true } },
+    op: 'list',
+    path: '/users',
+    expected: 'PERMISSION_DENIED',
+  },
+] as const;

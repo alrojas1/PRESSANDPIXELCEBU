@@ -1,10 +1,25 @@
 import React, { useRef, useState } from 'react';
-import { Download, ImagePlus, RotateCcw, Trash2, Upload } from 'lucide-react';
+import { User } from 'firebase/auth';
+import {
+  CloudUpload,
+  Download,
+  ExternalLink,
+  FolderOpen,
+  ImagePlus,
+  LogOut,
+  RefreshCw,
+  RotateCcw,
+  Sheet,
+  Trash2,
+  Upload,
+} from 'lucide-react';
 import { OFFICIAL_BANNER_URL } from '../data/defaultCatalog';
 import { CatalogItem, SavedOrder, ShopProfile } from '../types/printshop';
 import { getLocalDateISO } from '../utils/formatters';
+import { DriveFileSummary } from '../utils/googleWorkspace';
 import { ActiveSessionState, WorkspaceBackupPayload } from '../utils/storage';
 import { BrandLogoMark } from './BrandBanner';
+import { GoogleSignInButton } from './GoogleSignInButton';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface ShopSettingsViewProps {
@@ -12,9 +27,25 @@ interface ShopSettingsViewProps {
   catalog: CatalogItem[];
   orders: SavedOrder[];
   activeSession: ActiveSessionState;
+  authUser: User | null;
+  hasWorkspaceToken: boolean;
+  authLoading: boolean;
+  driveFiles: DriveFileSummary[];
+  driveBusy: boolean;
+  lastSpreadsheetUrl: string | null;
   onUpdateShop: (next: ShopProfile) => void;
   onResetCatalogDefaults: () => void;
   onRestoreFullBackup: (payload: WorkspaceBackupPayload) => void;
+  onGoogleSignIn: (forceConsent?: boolean) => void;
+  onLogout: () => void;
+  onSyncAllToFirestore: () => void;
+  onRefreshDriveFiles: () => void;
+  onCreateDriveBackup: () => void;
+  onOverwriteDriveBackup: (file: DriveFileSummary) => void;
+  onRestoreDriveBackup: (file: DriveFileSummary) => void;
+  onTrashDriveFile: (file: DriveFileSummary) => void;
+  onPickWithGooglePicker: (mode: 'backup' | 'spreadsheet' | 'all') => void;
+  onCreateOrdersSheet: () => void;
 }
 
 function resizeLogoDataUrl(
@@ -61,9 +92,25 @@ export const ShopSettingsView: React.FC<ShopSettingsViewProps> = ({
   catalog,
   orders,
   activeSession,
+  authUser,
+  hasWorkspaceToken,
+  authLoading,
+  driveFiles,
+  driveBusy,
+  lastSpreadsheetUrl,
   onUpdateShop,
   onResetCatalogDefaults,
   onRestoreFullBackup,
+  onGoogleSignIn,
+  onLogout,
+  onSyncAllToFirestore,
+  onRefreshDriveFiles,
+  onCreateDriveBackup,
+  onOverwriteDriveBackup,
+  onRestoreDriveBackup,
+  onTrashDriveFile,
+  onPickWithGooglePicker,
+  onCreateOrdersSheet,
 }) => {
   const logoInputRef = useRef<HTMLInputElement>(null);
   const bannerInputRef = useRef<HTMLInputElement>(null);
@@ -405,6 +452,188 @@ export const ShopSettingsView: React.FC<ShopSettingsViewProps> = ({
 
           {backupNotice && (
             <p className="mt-2.5 text-xs font-medium text-blue-700">{backupNotice}</p>
+          )}
+        </section>
+
+        {/* Cloud Account, Google Drive, Google Sheets & Google Picker */}
+        <section className="rounded-xl border border-slate-200 bg-white p-5">
+          <h2 className="text-base font-bold text-slate-900">
+            Google Account, Drive &amp; Sheets Sync
+          </h2>
+          <p className="mt-1 text-xs text-slate-500">
+            Sign in with Google to save your studio data to the cloud, store backups in Google Drive, or export orders to Google Sheets.
+          </p>
+
+          {!authUser ? (
+            <div className="mt-4">
+              <GoogleSignInButton
+                onClick={() => onGoogleSignIn(false)}
+                disabled={authLoading}
+                label={authLoading ? 'Signing in...' : 'Sign in with Google'}
+              />
+            </div>
+          ) : (
+            <div className="mt-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+                <div className="min-w-0">
+                  <div className="truncate text-xs font-bold text-slate-900">
+                    {authUser.displayName || 'Google Account'}
+                  </div>
+                  <div className="truncate text-[11px] text-slate-500">{authUser.email}</div>
+                </div>
+                <button
+                  type="button"
+                  onClick={onLogout}
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  <span>Sign Out</span>
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={onSyncAllToFirestore}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 cursor-pointer"
+                >
+                  <CloudUpload className="h-3.5 w-3.5" />
+                  <span>Sync Orders to Cloud</span>
+                </button>
+
+                {!hasWorkspaceToken ? (
+                  <GoogleSignInButton
+                    onClick={() => onGoogleSignIn(true)}
+                    disabled={authLoading}
+                    label="Connect Drive & Sheets"
+                    compact
+                  />
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={onCreateDriveBackup}
+                      disabled={driveBusy}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-800 disabled:opacity-50 cursor-pointer"
+                    >
+                      <Upload className="h-3.5 w-3.5" />
+                      <span>Save Backup to Drive</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={onCreateOrdersSheet}
+                      disabled={driveBusy || orders.length === 0}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+                    >
+                      <Sheet className="h-3.5 w-3.5" />
+                      <span>Export Orders to Sheets</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => onPickWithGooglePicker('all')}
+                      disabled={driveBusy}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
+                    >
+                      <FolderOpen className="h-3.5 w-3.5" />
+                      <span>Browse with Google Picker</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={onRefreshDriveFiles}
+                      disabled={driveBusy}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
+                    >
+                      <RefreshCw className={`h-3.5 w-3.5 ${driveBusy ? 'animate-spin' : ''}`} />
+                      <span>Refresh Files</span>
+                    </button>
+                  </>
+                )}
+              </div>
+
+              {lastSpreadsheetUrl && (
+                <a
+                  href={lastSpreadsheetUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 hover:underline"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  <span>Open Exported Google Sheet</span>
+                </a>
+              )}
+
+              {hasWorkspaceToken && driveFiles.length > 0 && (
+                <div className="mt-2 space-y-1.5 border-t border-slate-100 pt-3">
+                  <div className="text-xs font-semibold text-slate-700">
+                    Recent Google Drive Backups &amp; Sheets
+                  </div>
+                  <div className="max-h-52 space-y-1.5 overflow-y-auto">
+                    {driveFiles.map((file) => {
+                      const isJson =
+                        file.mimeType === 'application/json' ||
+                        file.name.toLowerCase().endsWith('.json');
+                      return (
+                        <div
+                          key={file.id}
+                          className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-2 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <div className="truncate font-semibold text-slate-900">{file.name}</div>
+                            {file.modifiedTime && (
+                              <div className="text-[11px] text-slate-500">
+                                Modified {new Date(file.modifiedTime).toLocaleDateString()}
+                              </div>
+                            )}
+                          </div>
+                          <div className="flex shrink-0 items-center gap-1">
+                            {isJson && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => onRestoreDriveBackup(file)}
+                                  className="rounded border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                                >
+                                  Restore
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => onOverwriteDriveBackup(file)}
+                                  className="rounded border border-blue-200 bg-blue-50 px-2 py-1 text-[11px] font-semibold text-blue-700 hover:bg-blue-100 cursor-pointer"
+                                >
+                                  Update
+                                </button>
+                              </>
+                            )}
+                            {file.webViewLink && (
+                              <a
+                                href={file.webViewLink}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                aria-label={`Open ${file.name} in Google`}
+                                className="rounded border border-slate-200 bg-white p-1 text-slate-600 hover:bg-slate-100"
+                              >
+                                <ExternalLink className="h-3.5 w-3.5" />
+                              </a>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => onTrashDriveFile(file)}
+                              aria-label={`Remove ${file.name}`}
+                              className="rounded border border-slate-200 bg-white p-1 text-red-600 hover:bg-red-50 cursor-pointer"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
           )}
         </section>
       </div>

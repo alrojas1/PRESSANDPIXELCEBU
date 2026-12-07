@@ -34,6 +34,7 @@ interface InvoiceViewProps {
   downpaymentPaid: number;
   deliveryPaidAmount: number;
   orderStatus: OrderStatus;
+  editingOrderId: string | null;
   onUpdateInvoicePayments: (patch: {
     downpaymentPaid?: number;
     deliveryPaidAmount?: number;
@@ -43,6 +44,7 @@ interface InvoiceViewProps {
   copied: boolean;
   onCopyQuote: () => void;
   onSaveOrder: () => void;
+  onSaveAsNewOrder: () => void;
   onBackToCalculator: () => void;
 }
 
@@ -60,10 +62,12 @@ export const InvoiceView: React.FC<InvoiceViewProps> = ({
   downpaymentPaid,
   deliveryPaidAmount,
   orderStatus,
+  editingOrderId,
   onUpdateInvoicePayments,
   copied,
   onCopyQuote,
   onSaveOrder,
+  onSaveAsNewOrder,
   onBackToCalculator,
 }) => {
   const [printNotice, setPrintNotice] = useState<string | null>(null);
@@ -78,6 +82,7 @@ export const InvoiceView: React.FC<InvoiceViewProps> = ({
   const isCompletedOrDelivered =
     orderStatus === 'Fully Paid — Completed' || payments.isFullyPaid;
   const hasAnyLine = totals.lines.length > 0 || totals.layoutFee > 0;
+  const canSaveOrder = hasAnyLine || customer.name.trim() !== '' || customer.contact.trim() !== '';
 
   const handleDownloadPdf = () => {
     if (!hasAnyLine) return;
@@ -210,12 +215,24 @@ export const InvoiceView: React.FC<InvoiceViewProps> = ({
           <button
             type="button"
             onClick={onSaveOrder}
-            disabled={!hasAnyLine}
+            disabled={!canSaveOrder}
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-45 cursor-pointer"
           >
             <Save className="h-3.5 w-3.5" />
-            <span>Save to Tracker</span>
+            <span>{editingOrderId ? 'Update Order' : 'Save to Tracker'}</span>
           </button>
+
+          {editingOrderId && (
+            <button
+              type="button"
+              onClick={onSaveAsNewOrder}
+              disabled={!canSaveOrder}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100 disabled:opacity-45 cursor-pointer"
+            >
+              <Save className="h-3.5 w-3.5" />
+              <span>Save as New</span>
+            </button>
+          )}
 
           <button
             type="button"

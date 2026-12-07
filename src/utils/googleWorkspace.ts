@@ -1,0 +1,520 @@
+import { SavedOrder } from '../types/printshop';
+import { formatPHP, resolveOrderPayments } from './formatters';
+import { WorkspaceBackupPayload } from './storage';
+
+export interface DriveFileSummary {
+  id: string;
+  name: string;
+  mimeType: string;
+  modifiedTime?: string;
+  webViewLink?: string;
+}
+
+export interface SheetTabInfo {
+  sheetId: number;
+  title: string;
+  rowCount: number;
+  columnCount: number;
+}
+
+export interface SpreadsheetMetadata {
+  spreadsheetId: string;
+  title: string;
+  sheets: SheetTabInfo[];
+}
+
+export interface PickedDriveDocument {
+  id: string;
+  name: string;
+  mimeType: string;
+  url?: string;
+}
+
+const DRIVE_API = 'https://www.googleapis.com/drive/v3';
+const DRIVE_UPLOAD_API = 'https://www.googleapis.com/upload/drive/v3';
+const SHEETS_API = 'https://sheets.googleapis.com/v4';
+export const DRIVE_BACKUP_FILENAME = 'press-pixel-cebu-backup.json';
+
+async function parseGoogleError(res: Response, fallback: string): Promise<string> {
+  try {
+    const json = (await res.json()) as { error?: { message?: string } };
+    if (json?.error?.message) return json.error.message;
+  } catch {
+    // Ignore parse failures
+  }
+  return `${fallback} (HTTP ${res.status})`;
+}
+
+export async function listDriveBackupAndSheetFiles(
+  accessToken: string
+): Promise<DriveFileSummary[]> {
+  const q = encodeURIComponent(
+    "trashed = false and (name contains 'press-pixel' or name contains 'Press & Pixel' or mimeType = 'application/vnd.google-apps.spreadsheet' or mimeType = 'application/json')"
+  );
+  const fields = encodeURIComponent('files(id,name,mimeType,modifiedTime,webViewLink)');
+  const res = await fetch(
+    `${DRIVE_API}/files?q=${q}&orderBy=modifiedTime desc&pageSize=20&fields=${fields}`,
+    {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    }
+  );
+  if (!res.ok) {
+    throw new Error(await parseGoogleError(res, 'Failed to list Google Drive files'));
+  }
+  const data = (await res.json()) as { files?: DriveFileSummary[] };
+  return data.files ?? [];
+}
+
+function buildMultipartBody(
+  metadata: Record<string, unknown>,
+  contentType: string,
+  content: string | Blob
+): { body: Blob; boundary: string } {
+  const boundary = `ppc_boundary_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  const metaPart =
+    `--${boundary}\r\n` +
+    `Content-Type: application/json; charset=UTF-8\r\n\r\n` +
+    `${JSON.stringify(metadata)}\r\n` +
+    `--${boundary}\r\n` +
+    `Content-Type: ${contentType}\r\n\r\n`;
+  const closing = `\r\n--${boundary}--`;
+  const body = new Blob([metaPart, content, closing], {
+    type: `multipart/related; boundary=${boundary}`,
+  });
+  return { body, boundary };
+}
+
+export async function createDriveBackup(
+  accessToken: string,
+  payload: WorkspaceBackupPayload,
+  filename = DRIVE_BACKUP_FILENAME
+): Promise<DriveFileSummary> {
+  const metadata = {
+    name: filename,
+    mimeType: 'application/json',
+    description: 'Press & Pixel Cebu full workspace backup (orders, inventory, settings).',
+  };
+  const { body, boundary } = buildMultipartBody(
+    metadata,
+    'application/json; charset=UTF-8',
+    JSON.stringify(payload, null, 2)
+  );
+
+  const res = await fetch(
+    `${DRIVE_UPLOAD_API}/files?uploadType=multipart&fields=id,name,mimeType,modifiedTime,webViewLink`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': `multipart/related; boundary=${boundary}`,
+      },
+      body,
+    }
+  );
+  if (!res.ok) {
+    throw new Error(await parseGoogleError(res, 'Failed to upload backup to Google Drive'));
+  }
+  return (await res.json()) as DriveFileSummary;
+}
+
+export async function updateDriveBackup(
+  accessToken: string,
+  fileId: string,
+  payload: WorkspaceBackupPayload
+): Promise<DriveFileSummary> {
+  const metadata = {
+    mimeType: 'application/json',
+    description: `Press & Pixel Cebu backup updated at ${new Date().toISOString()}`,
+  };
+  const { body, boundary } = buildMultipartBody(
+    metadata,
+    'application/json; charset=UTF-8',
+    JSON.stringify(payload, null, 2)
+  );
+
+  const res = await fetch(
+    `${DRIVE_UPLOAD_API}/files/${encodeURIComponent(fileId)}?uploadType=multipart&fields=id,name,mimeType,modifiedTime,webViewLink`,
+    {
+      method: 'PATCH',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': `multipart/related; boundary=${boundary}`,
+      },
+      body,
+    }
+  );
+  if (!res.ok) {
+    throw new Error(await parseGoogleError(res, 'Failed to update backup in Google Drive'));
+  }
+  return (await res.json()) as DriveFileSummary;
+}
+
+export async function uploadBlobToDrive(
+  accessToken: string,
+  filename: string,
+  blob: Blob,
+  mimeType: string
+): Promise<DriveFileSummary> {
+  const { body, boundary } = buildMultipartBody({ name: filename, mimeType }, mimeType, blob);
+  const res = await fetch(
+    `${DRIVE_UPLOAD_API}/files?uploadType=multipart&fields=id,name,mimeType,modifiedTime,webViewLink`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': `multipart/related; boundary=${boundary}`,
+      },
+      body,
+    }
+  );
+  if (!res.ok) {
+    throw new Error(await parseGoogleError(res, 'Failed to upload file to Google Drive'));
+  }
+  return (await res.json()) as DriveFileSummary;
+}
+
+export async function downloadDriveBackupJson(
+  accessToken: string,
+  fileId: string
+): Promise<WorkspaceBackupPayload> {
+  const res = await fetch(`${DRIVE_API}/files/${encodeURIComponent(fileId)}?alt=media`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  if (!res.ok) {
+    throw new Error(await parseGoogleError(res, 'Failed to download backup from Google Drive'));
+  }
+  const text = await res.text();
+  return JSON.parse(text) as WorkspaceBackupPayload;
+}
+
+export async function trashDriveFile(accessToken: string, fileId: string): Promise<void> {
+  const res = await fetch(`${DRIVE_API}/files/${encodeURIComponent(fileId)}`, {
+    method: 'PATCH',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ trashed: true }),
+  });
+  if (!res.ok) {
+    throw new Error(await parseGoogleError(res, 'Failed to move file to Google Drive trash'));
+  }
+}
+
+export function buildOrdersSheetRows(orders: SavedOrder[]): (string | number)[][] {
+  const header = [
+    'Quote / Receipt #',
+    'Document Type',
+    'Order Date',
+    'Due Date',
+    'Customer Name',
+    'Contact',
+    'Fulfillment Method',
+    'Items Summary',
+    'Total Units',
+    'Grand Total (PHP)',
+    'Production Cost (PHP)',
+    'Net Profit (PHP)',
+    'Downpayment Paid (PHP)',
+    'Delivery Paid (PHP)',
+    'Total Received (PHP)',
+    'Balance Due (PHP)',
+    'Order Status',
+    'Notes',
+  ];
+
+  const rows = orders.map((o) => {
+    const payments = resolveOrderPayments({
+      grandTotal: o.totals.grandTotal,
+      requiredDownpayment: o.totals.requiredDownpayment,
+      dpPaidAmount: o.dpPaidAmount,
+      downpaymentPaid: o.downpaymentPaid,
+      deliveryPaidAmount: o.deliveryPaidAmount,
+      status: o.status,
+    });
+    const summary = o.totals.lines.map((l) => `${l.qty}x ${l.item.name}`).join('; ') || 'Custom Fee Only';
+    return [
+      o.invoiceNumber,
+      o.documentType === 'Sales Invoice'
+        ? 'Acknowledgement Receipt'
+        : 'Order Summary & Payment Note',
+      o.customer.orderDate,
+      o.customer.dueDate,
+      o.customer.name || 'Walk-in / Online Client',
+      o.customer.contact || '',
+      o.customer.deliveryMethod,
+      summary,
+      o.totals.totalUnits,
+      Number(o.totals.grandTotal.toFixed(2)),
+      Number(o.totals.totalCost.toFixed(2)),
+      Number(o.totals.netProfit.toFixed(2)),
+      Number(payments.downpaymentPaid.toFixed(2)),
+      Number(payments.deliveryPaidAmount.toFixed(2)),
+      Number(payments.totalReceived.toFixed(2)),
+      Number(payments.remainingBalance.toFixed(2)),
+      o.status,
+      o.customer.notes || '',
+    ];
+  });
+
+  return [header, ...rows];
+}
+
+export async function getSpreadsheetMetadata(
+  accessToken: string,
+  spreadsheetId: string
+): Promise<SpreadsheetMetadata> {
+  const res = await fetch(
+    `${SHEETS_API}/spreadsheets/${encodeURIComponent(spreadsheetId)}?fields=spreadsheetId,properties.title,sheets.properties`,
+    {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    }
+  );
+  if (!res.ok) {
+    throw new Error(await parseGoogleError(res, 'Failed to read spreadsheet metadata'));
+  }
+  const data = (await res.json()) as {
+    spreadsheetId: string;
+    properties?: { title?: string };
+    sheets?: {
+      properties?: {
+        sheetId?: number;
+        title?: string;
+        gridProperties?: { rowCount?: number; columnCount?: number };
+      };
+    }[];
+  };
+
+  return {
+    spreadsheetId: data.spreadsheetId || spreadsheetId,
+    title: data.properties?.title || 'Untitled Spreadsheet',
+    sheets: (data.sheets || []).map((s, i) => ({
+      sheetId: s.properties?.sheetId ?? i,
+      title: s.properties?.title || `Sheet ${i + 1}`,
+      rowCount: s.properties?.gridProperties?.rowCount ?? 1000,
+      columnCount: s.properties?.gridProperties?.columnCount ?? 26,
+    })),
+  };
+}
+
+function escapeSheetTitle(sheetTitle: string): string {
+  return `'${sheetTitle.replace(/'/g, "''")}'`;
+}
+
+export async function createOrdersSpreadsheet(
+  accessToken: string,
+  orders: SavedOrder[],
+  title = `Press & Pixel Cebu Orders (${new Date().toISOString().slice(0, 10)})`
+): Promise<{ spreadsheetId: string; spreadsheetUrl: string; sheetTitle: string }> {
+  const sheetTitle = 'Orders Tracker';
+  const createRes = await fetch(`${SHEETS_API}/spreadsheets`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      properties: { title },
+      sheets: [
+        {
+          properties: {
+            title: sheetTitle,
+            gridProperties: { frozenRowCount: 1 },
+          },
+        },
+      ],
+    }),
+  });
+
+  if (!createRes.ok) {
+    throw new Error(await parseGoogleError(createRes, 'Failed to create Google Sheet'));
+  }
+
+  const created = (await createRes.json()) as {
+    spreadsheetId: string;
+    spreadsheetUrl: string;
+  };
+  const spreadsheetId = created.spreadsheetId;
+  const rows = buildOrdersSheetRows(orders);
+  const range = encodeURIComponent(`${escapeSheetTitle(sheetTitle)}!A1:R${rows.length}`);
+
+  const updateRes = await fetch(
+    `${SHEETS_API}/spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${range}?valueInputOption=USER_ENTERED`,
+    {
+      method: 'PUT',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ values: rows }),
+    }
+  );
+  if (!updateRes.ok) {
+    throw new Error(await parseGoogleError(updateRes, 'Created Sheet but failed writing order rows'));
+  }
+
+  return {
+    spreadsheetId,
+    spreadsheetUrl:
+      created.spreadsheetUrl || `https://docs.google.com/spreadsheets/d/${spreadsheetId}/edit`,
+    sheetTitle,
+  };
+}
+
+export async function syncOrdersToExistingSheet(
+  accessToken: string,
+  spreadsheetId: string,
+  sheetTitle: string,
+  orders: SavedOrder[]
+): Promise<{ updatedRows: number; spreadsheetUrl: string }> {
+  const safeTab = escapeSheetTitle(sheetTitle);
+  const clearRange = encodeURIComponent(`${safeTab}!A1:Z1000`);
+  await fetch(
+    `${SHEETS_API}/spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${clearRange}:clear`,
+    {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${accessToken}` },
+    }
+  );
+
+  const rows = buildOrdersSheetRows(orders);
+  const writeRange = encodeURIComponent(`${safeTab}!A1:R${rows.length}`);
+  const writeRes = await fetch(
+    `${SHEETS_API}/spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${writeRange}?valueInputOption=USER_ENTERED`,
+    {
+      method: 'PUT',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ values: rows }),
+    }
+  );
+  if (!writeRes.ok) {
+    throw new Error(await parseGoogleError(writeRes, 'Failed to sync orders to Google Sheet'));
+  }
+
+  return {
+    updatedRows: rows.length,
+    spreadsheetUrl: `https://docs.google.com/spreadsheets/d/${spreadsheetId}/edit`,
+  };
+}
+
+export async function readSpreadsheetRows(
+  accessToken: string,
+  spreadsheetId: string,
+  sheetTitle: string
+): Promise<string[][]> {
+  const range = encodeURIComponent(`${escapeSheetTitle(sheetTitle)}!A1:R200`);
+  const res = await fetch(
+    `${SHEETS_API}/spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${range}`,
+    {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    }
+  );
+  if (!res.ok) {
+    throw new Error(await parseGoogleError(res, 'Failed to read Google Sheet rows'));
+  }
+  const data = (await res.json()) as { values?: string[][] };
+  return data.values ?? [];
+}
+
+let gapiLoaderPromise: Promise<void> | null = null;
+
+function ensureGapiPickerLoaded(): Promise<void> {
+  if (typeof window === 'undefined') {
+    return Promise.reject(new Error('Google Picker is only available in a browser.'));
+  }
+  const w = window as any;
+  if (w.google?.picker?.PickerBuilder) {
+    return Promise.resolve();
+  }
+  if (!gapiLoaderPromise) {
+    gapiLoaderPromise = new Promise<void>((resolve, reject) => {
+      const existingScript = document.querySelector<HTMLScriptElement>(
+        'script[src="https://apis.google.com/js/api.js"]'
+      );
+      const initPickerLib = () => {
+        if (!w.gapi?.load) {
+          reject(new Error('Google API script loaded without gapi.load'));
+          return;
+        }
+        w.gapi.load('picker', {
+          callback: () => resolve(),
+          onerror: () => reject(new Error('Failed to load Google Picker library')),
+          timeout: 10000,
+          ontimeout: () => reject(new Error('Timed out loading Google Picker')),
+        });
+      };
+
+      if (existingScript && w.gapi) {
+        initPickerLib();
+        return;
+      }
+
+      const script = existingScript || document.createElement('script');
+      script.src = 'https://apis.google.com/js/api.js';
+      script.async = true;
+      script.defer = true;
+      script.onload = initPickerLib;
+      script.onerror = () => {
+        gapiLoaderPromise = null;
+        reject(new Error('Could not load Google Picker API (check internet connection).'));
+      };
+      if (!existingScript) {
+        document.head.appendChild(script);
+      }
+    });
+  }
+  return gapiLoaderPromise;
+}
+
+export async function openGooglePicker(
+  accessToken: string,
+  mode: 'backup' | 'spreadsheet' | 'all' = 'all'
+): Promise<PickedDriveDocument | null> {
+  await ensureGapiPickerLoaded();
+  const w = window as any;
+  const google = w.google;
+  if (!google?.picker?.PickerBuilder) {
+    throw new Error('Google Picker is unavailable.');
+  }
+
+  return new Promise<PickedDriveDocument | null>((resolve) => {
+    const pickerOrigin =
+      window.location.ancestorOrigins && window.location.ancestorOrigins.length > 0
+        ? window.location.ancestorOrigins[window.location.ancestorOrigins.length - 1]
+        : window.location.origin;
+
+    const view =
+      mode === 'spreadsheet'
+        ? google.picker.ViewId.SPREADSHEETS
+        : google.picker.ViewId.DOCS;
+
+    const builder = new google.picker.PickerBuilder()
+      .addView(view)
+      .setOAuthToken(accessToken)
+      .setOrigin(pickerOrigin)
+      .setCallback((data: any) => {
+        if (data?.action === google.picker.Action.PICKED && data.docs?.length > 0) {
+          const docItem = data.docs[0];
+          resolve({
+            id: String(docItem.id),
+            name: String(docItem.name || 'Selected File'),
+            mimeType: String(docItem.mimeType || ''),
+            url: docItem.url ? String(docItem.url) : undefined,
+          });
+        } else if (data?.action === google.picker.Action.CANCEL) {
+          resolve(null);
+        }
+      });
+
+    const picker = builder.build();
+    picker.setVisible(true);
+  });
+}
+
+export function formatOrdersCountSummary(orders: SavedOrder[]): string {
+  const total = orders.reduce((acc, o) => acc + (o.totals?.grandTotal || 0), 0);
+  return `${orders.length} order(s) totaling ${formatPHP(total)}`;
+}

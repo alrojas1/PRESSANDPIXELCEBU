@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { User } from 'firebase/auth';
 import { BrandBanner } from './components/BrandBanner';
+import { ConfirmDialogState, ConfirmModal } from './components/ConfirmModal';
 import { InventoryView } from './components/InventoryView';
 import { InvoiceView } from './components/InvoiceView';
 import { MasterPricingView } from './components/MasterPricingView';
@@ -17,6 +19,13 @@ import {
 } from './data/defaultCatalog';
 import { MASTER_CATALOG_ENTRIES, MASTER_ENTRY_MAP, masterEntryToCatalogItem } from './data/masterPricingData';
 import {
+  getAccessToken,
+  googleSignIn,
+  initAuth,
+  logout,
+  subscribeAccessToken,
+} from './lib/firebase';
+import {
   ActiveTab,
   CatalogItem,
   CustomerDetails,
@@ -28,6 +37,15 @@ import {
   ShopProfile,
 } from './types/printshop';
 import {
+  deleteOrderFromCloud,
+  ensureUserAccountDoc,
+  fetchCloudWorkspaceSnapshot,
+  pushCatalogItemToCloud,
+  pushOrderToCloud,
+  pushShopProfileToCloud,
+  subscribeCloudOrders,
+} from './utils/firestoreSync';
+import {
   buildCopyQuoteText,
   calculateQuoteTotals,
   generateInvoiceNumber,
@@ -35,8 +53,23 @@ import {
   resolveOrderPayments,
 } from './utils/formatters';
 import {
+  createDriveBackup,
+  createOrdersSpreadsheet,
+  downloadDriveBackupJson,
+  DriveFileSummary,
+  getSpreadsheetMetadata,
+  listDriveBackupAndSheetFiles,
+  openGooglePicker,
+  syncOrdersToExistingSheet,
+  trashDriveFile,
+  updateDriveBackup,
+} from './utils/googleWorkspace';
+import {
   ActiveSessionState,
+  compactSavedOrders,
+  freeLegacyLocalStorageQuota,
   getLocalKeyTimestamp,
+  getMaxOrderUpdatedAt,
   idbGetTimestamps,
   idbMirrorGet,
   readStorageJson,
@@ -154,8 +187,9 @@ export default function App() {
   });
 
   const [orders, setOrders] = useState<SavedOrder[]>(() => {
+    freeLegacyLocalStorageQuota();
     const parsed = readStorageJson<SavedOrder[]>(STORAGE_KEYS.ORDERS);
-    if (Array.isArray(parsed)) return parsed;
+    if (Array.isArray(parsed)) return compactSavedOrders(parsed);
     missingInLocalRef.current.orders = true;
     try {
       const alreadySeeded = localStorage.getItem(STORAGE_KEYS.SEEDED);
@@ -227,6 +261,18 @@ export default function App() {
 
   const [copied, setCopied] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  const [authUser, setAuthUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [workspaceToken, setWorkspaceToken] = useState<string | null>(null);
+  const [authLoading, setAuthLoading] = useState(false);
+  const [driveFiles, setDriveFiles] = useState<DriveFileSummary[]>([]);
+  const [driveBusy, setDriveBusy] = useState(false);
+  const [lastSpreadsheetUrl, setLastSpreadsheetUrl] = useState<string | null>(null);
+  const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
+  const shopSyncTimerRef = useRef<number | null>(null);
+  const catalogSyncTimersRef = useRef<Map<string, number>>(new Map());
 
   const currentSession: ActiveSessionState = useMemo(
     () => ({
@@ -348,10 +394,11 @@ export default function App() {
       let recoveredOrders = false;
       let recoveredSession = false;
 
+      const shopLocalTs = getLocalKeyTimestamp(STORAGE_KEYS.SHOP);
       if (
         !userMutatedRef.current.shop &&
         (missingInLocalRef.current.shop ||
-          (idbMeta[STORAGE_KEYS.SHOP] ?? 0) > getLocalKeyTimestamp(STORAGE_KEYS.SHOP))
+          (shopLocalTs > 0 && (idbMeta[STORAGE_KEYS.SHOP] ?? 0) > shopLocalTs))
       ) {
         const idbShop = await idbMirrorGet<Partial<ShopProfile>>(STORAGE_KEYS.SHOP);
         if (!cancelled && !userMutatedRef.current.shop && idbShop) {
@@ -363,10 +410,11 @@ export default function App() {
         }
       }
 
+      const catalogLocalTs = getLocalKeyTimestamp(STORAGE_KEYS.CATALOG);
       if (
         !userMutatedRef.current.catalog &&
         (missingInLocalRef.current.catalog ||
-          (idbMeta[STORAGE_KEYS.CATALOG] ?? 0) > getLocalKeyTimestamp(STORAGE_KEYS.CATALOG))
+          (catalogLocalTs > 0 && (idbMeta[STORAGE_KEYS.CATALOG] ?? 0) > catalogLocalTs))
       ) {
         const idbCatalog = await idbMirrorGet<CatalogItem[]>(STORAGE_KEYS.CATALOG);
         if (!cancelled && !userMutatedRef.current.catalog && Array.isArray(idbCatalog) && idbCatalog.length > 0) {
@@ -378,29 +426,42 @@ export default function App() {
         }
       }
 
+      const ordersLocalTs = getLocalKeyTimestamp(STORAGE_KEYS.ORDERS);
+      const ordersIdbTs = idbMeta[STORAGE_KEYS.ORDERS] ?? 0;
       if (
         !userMutatedRef.current.orders &&
         (missingInLocalRef.current.orders ||
-          (idbMeta[STORAGE_KEYS.ORDERS] ?? 0) > getLocalKeyTimestamp(STORAGE_KEYS.ORDERS))
+          (ordersLocalTs > 0 && ordersIdbTs > ordersLocalTs) ||
+          (ordersLocalTs === 0 && ordersIdbTs > 0))
       ) {
         const idbOrders = await idbMirrorGet<SavedOrder[]>(STORAGE_KEYS.ORDERS);
         if (!cancelled && !userMutatedRef.current.orders && Array.isArray(idbOrders)) {
-          recoveredOrders = true;
-          latestSnapshotRef.current.orders = idbOrders;
-          setOrders(idbOrders);
-          writeStorageJson(STORAGE_KEYS.ORDERS, idbOrders, false);
-          try {
-            localStorage.setItem(STORAGE_KEYS.SEEDED, 'true');
-          } catch {
-            // Ignore storage quota errors
+          const compactedIdb = compactSavedOrders(idbOrders);
+          const shouldApply =
+            missingInLocalRef.current.orders ||
+            (ordersLocalTs > 0 && ordersIdbTs > ordersLocalTs) ||
+            getMaxOrderUpdatedAt(compactedIdb) >
+              getMaxOrderUpdatedAt(latestSnapshotRef.current.orders);
+
+          if (shouldApply) {
+            recoveredOrders = true;
+            latestSnapshotRef.current.orders = compactedIdb;
+            setOrders(compactedIdb);
+            writeStorageJson(STORAGE_KEYS.ORDERS, compactedIdb, false);
+            try {
+              localStorage.setItem(STORAGE_KEYS.SEEDED, 'true');
+            } catch {
+              // Ignore storage quota errors
+            }
           }
         }
       }
 
+      const sessionLocalTs = getLocalKeyTimestamp(STORAGE_KEYS.SESSION);
       if (
         !userMutatedRef.current.session &&
         (missingInLocalRef.current.session ||
-          (idbMeta[STORAGE_KEYS.SESSION] ?? 0) > getLocalKeyTimestamp(STORAGE_KEYS.SESSION))
+          (sessionLocalTs > 0 && (idbMeta[STORAGE_KEYS.SESSION] ?? 0) > sessionLocalTs))
       ) {
         const idbSession = await idbMirrorGet<ActiveSessionState>(STORAGE_KEYS.SESSION);
         if (!cancelled && !userMutatedRef.current.session && idbSession) {
@@ -481,7 +542,388 @@ export default function App() {
     setToastMessage(msg);
     setTimeout(() => {
       setToastMessage((prev) => (prev === msg ? null : prev));
-    }, 2800);
+    }, 3200);
+  };
+
+  // Auth listener & in-memory Workspace token sync
+  useEffect(() => {
+    const unsubToken = subscribeAccessToken((token) => setWorkspaceToken(token));
+    const unsubAuth = initAuth((user, token) => {
+      setAuthUser(user);
+      setWorkspaceToken(token);
+      setAuthReady(true);
+      if (!user) {
+        setDriveFiles([]);
+      }
+    });
+    return () => {
+      unsubToken();
+      unsubAuth();
+    };
+  }, []);
+
+  // Merge cloud Firestore workspace when signed in & listen for updates
+  useEffect(() => {
+    if (!authReady || !authUser || !authUser.emailVerified) return;
+    let cancelled = false;
+    let unsubscribeOrders: (() => void) | undefined;
+
+    const mergeOrdersByUpdatedAt = (localList: SavedOrder[], cloudList: SavedOrder[]): SavedOrder[] => {
+      const merged = new Map<string, SavedOrder>();
+      for (const o of localList) merged.set(o.id, o);
+      for (const co of cloudList) {
+        const existingLocal = merged.get(co.id);
+        const cloudTs = Date.parse(co.updatedAt || '') || 0;
+        const localTs = existingLocal ? Date.parse(existingLocal.updatedAt || '') || 0 : -1;
+        if (!existingLocal || cloudTs > localTs) {
+          merged.set(co.id, co);
+        }
+      }
+      return compactSavedOrders(Array.from(merged.values())).sort((a, b) => {
+        const ta = Date.parse(a.updatedAt || a.createdAt || '') || 0;
+        const tb = Date.parse(b.updatedAt || b.createdAt || '') || 0;
+        return tb - ta;
+      });
+    };
+
+    const bootstrapCloud = async () => {
+      try {
+        await ensureUserAccountDoc(authUser);
+        const snap = await fetchCloudWorkspaceSnapshot(authUser.uid);
+        if (cancelled) return;
+
+        if (snap.shopPatch && !userMutatedRef.current.shop) {
+          commitShop((prev) => ({ ...prev, ...snap.shopPatch }));
+        }
+
+        if (snap.catalogOverrides.length > 0 && !userMutatedRef.current.catalog) {
+          const overrideMap = new Map(snap.catalogOverrides.map((c) => [c.id, c]));
+          commitCatalog((prev) => {
+            const seen = new Set<string>();
+            const merged = prev.map((item) => {
+              seen.add(item.id);
+              const ov = overrideMap.get(item.id);
+              return ov ? { ...item, ...ov } : item;
+            });
+            for (const ov of snap.catalogOverrides) {
+              if (ov.id && !seen.has(ov.id) && ov.name) {
+                merged.unshift({
+                  id: ov.id,
+                  name: ov.name,
+                  category: (ov.category as CatalogItem['category']) || 'Custom',
+                  unitLabel: ov.unitLabel || 'pc',
+                  cost: Number(ov.cost) || 0,
+                  blankCost: ov.blankCost,
+                  defaultQty: Number(ov.defaultQty) || 1,
+                  manualPrice: ov.manualPrice ?? null,
+                  stockQty: Number(ov.stockQty) || 0,
+                  lowStockThreshold: Number(ov.lowStockThreshold) || 5,
+                  soldCount: Number(ov.soldCount) || 0,
+                  isCustom: Boolean(ov.isCustom),
+                });
+              }
+            }
+            return merged;
+          });
+        }
+
+        // Bi-directional merge: keep newer local orders AND pull missing cloud orders
+        const localOrders = latestSnapshotRef.current.orders;
+        const cloudById = new Map(snap.orders.map((o) => [o.id, o]));
+        const merged = mergeOrdersByUpdatedAt(localOrders, snap.orders);
+        if (merged.length > 0) {
+          latestSnapshotRef.current.orders = merged;
+          writeStorageJson(STORAGE_KEYS.ORDERS, merged, true);
+          setOrders(merged);
+        }
+
+        // Push local orders not yet on cloud (or newer locally)
+        for (const lo of localOrders.slice(0, 40)) {
+          const co = cloudById.get(lo.id);
+          const localTs = Date.parse(lo.updatedAt || '') || 0;
+          const cloudTs = co ? Date.parse(co.updatedAt || '') || 0 : -1;
+          if (!co || localTs > cloudTs) {
+            void pushOrderToCloud(authUser.uid, lo).catch(() => {});
+          }
+        }
+
+        unsubscribeOrders = subscribeCloudOrders(
+          authUser.uid,
+          (liveCloudOrders) => {
+            if (cancelled) return;
+            const currentLocal = latestSnapshotRef.current.orders;
+            const nextMerged = mergeOrdersByUpdatedAt(currentLocal, liveCloudOrders);
+            if (JSON.stringify(nextMerged.map((o) => [o.id, o.updatedAt])) !==
+                JSON.stringify(currentLocal.map((o) => [o.id, o.updatedAt]))) {
+              latestSnapshotRef.current.orders = nextMerged;
+              writeStorageJson(STORAGE_KEYS.ORDERS, nextMerged, true);
+              setOrders(nextMerged);
+            }
+          },
+          (err) => {
+            console.error('Firestore live orders listener error:', err);
+          }
+        );
+      } catch (err) {
+        console.error('Cloud bootstrap error:', err);
+      }
+    };
+
+    void bootstrapCloud();
+    return () => {
+      cancelled = true;
+      if (unsubscribeOrders) unsubscribeOrders();
+    };
+  }, [authReady, authUser]);
+
+  const syncSingleOrderCloud = (order: SavedOrder) => {
+    if (authUser && authUser.emailVerified && navigator.onLine) {
+      void pushOrderToCloud(authUser.uid, order).catch(() => {});
+    }
+  };
+
+  const syncSingleCatalogItemCloud = (item: CatalogItem) => {
+    if (!authUser || !authUser.emailVerified || !navigator.onLine) return;
+    const prevTimer = catalogSyncTimersRef.current.get(item.id);
+    if (prevTimer) window.clearTimeout(prevTimer);
+    const timer = window.setTimeout(() => {
+      void pushCatalogItemToCloud(authUser.uid, item).catch(() => {});
+    }, 1000);
+    catalogSyncTimersRef.current.set(item.id, timer);
+  };
+
+  const handleUpdateShopWithCloud = (nextShop: ShopProfile) => {
+    commitShop(nextShop);
+    if (!authUser || !authUser.emailVerified || !navigator.onLine) return;
+    if (shopSyncTimerRef.current) window.clearTimeout(shopSyncTimerRef.current);
+    shopSyncTimerRef.current = window.setTimeout(() => {
+      void pushShopProfileToCloud(authUser.uid, nextShop).catch(() => {});
+    }, 1500);
+  };
+
+  const refreshDriveFilesList = async (tokenOverride?: string | null) => {
+    const token = tokenOverride ?? (await getAccessToken());
+    if (!token) return;
+    setDriveBusy(true);
+    try {
+      const files = await listDriveBackupAndSheetFiles(token);
+      setDriveFiles(files);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to list Google Drive files.');
+    } finally {
+      setDriveBusy(false);
+    }
+  };
+
+  const handleGoogleSignIn = async (forceConsent = false) => {
+    setAuthLoading(true);
+    try {
+      const { user, accessToken } = await googleSignIn(forceConsent);
+      setAuthUser(user);
+      setWorkspaceToken(accessToken);
+      showToast(`Signed in as ${user.email || user.displayName || 'Google user'}.`);
+      void refreshDriveFilesList(accessToken);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Google sign-in was cancelled or failed.');
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    await logout();
+    setAuthUser(null);
+    setWorkspaceToken(null);
+    setDriveFiles([]);
+    showToast('Signed out of Google account. Local offline data remains saved.');
+  };
+
+  const handleSyncAllToFirestore = async () => {
+    if (!authUser) {
+      await handleGoogleSignIn(false);
+      return;
+    }
+    if (!authUser.emailVerified) {
+      showToast('Please verify your Google email address before syncing.');
+      return;
+    }
+    try {
+      await ensureUserAccountDoc(authUser);
+      await pushShopProfileToCloud(authUser.uid, latestSnapshotRef.current.shop);
+      const allOrders = latestSnapshotRef.current.orders;
+      await Promise.all(allOrders.map((o) => pushOrderToCloud(authUser.uid, o)));
+      showToast(`Synced ${allOrders.length} order(s) & studio settings to Firestore.`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Cloud sync failed.');
+    }
+  };
+
+  const buildBackupPayload = (): WorkspaceBackupPayload => ({
+    version: 2,
+    exportedAt: new Date().toISOString(),
+    shop: latestSnapshotRef.current.shop,
+    catalog: latestSnapshotRef.current.catalog,
+    orders: latestSnapshotRef.current.orders,
+    session: latestSnapshotRef.current.session,
+  });
+
+  const handleCreateDriveBackup = async () => {
+    const token = await getAccessToken();
+    if (!token) {
+      await handleGoogleSignIn(true);
+      return;
+    }
+    setDriveBusy(true);
+    try {
+      const filename = `press-pixel-cebu-backup-${getLocalDateISO()}.json`;
+      await createDriveBackup(token, buildBackupPayload(), filename);
+      showToast(`Saved ${filename} to your Google Drive.`);
+      await refreshDriveFilesList(token);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Drive backup failed.');
+    } finally {
+      setDriveBusy(false);
+    }
+  };
+
+  const handleOverwriteDriveBackup = (file: DriveFileSummary) => {
+    setConfirmDialog({
+      title: 'Overwrite Google Drive Backup?',
+      description: `Replace the contents of "${file.name}" in your Google Drive with your current studio orders, inventory, and settings?`,
+      details: [
+        `File: ${file.name}`,
+        `Current Orders: ${latestSnapshotRef.current.orders.length}`,
+      ],
+      confirmLabel: 'Overwrite File',
+      tone: 'primary',
+      onConfirm: async () => {
+        const token = await getAccessToken();
+        if (!token) {
+          showToast('Google Workspace session expired. Please reconnect.');
+          return;
+        }
+        await updateDriveBackup(token, file.id, buildBackupPayload());
+        showToast(`Updated "${file.name}" in Google Drive.`);
+        await refreshDriveFilesList(token);
+      },
+    });
+  };
+
+  const handleRestoreDriveBackup = (file: DriveFileSummary) => {
+    setConfirmDialog({
+      title: 'Restore Backup from Google Drive?',
+      description: `Restoring "${file.name}" will replace your current local settings, inventory, and orders with the saved backup.`,
+      details: [`Backup File: ${file.name}`],
+      confirmLabel: 'Restore Workspace',
+      tone: 'primary',
+      onConfirm: async () => {
+        const token = await getAccessToken();
+        if (!token) {
+          showToast('Google Workspace session expired. Please reconnect.');
+          return;
+        }
+        const payload = await downloadDriveBackupJson(token, file.id);
+        handleRestoreFullBackup(payload);
+      },
+    });
+  };
+
+  const handleTrashDriveFile = (file: DriveFileSummary) => {
+    setConfirmDialog({
+      title: 'Move Google Drive File to Trash?',
+      description: `Move "${file.name}" to your Google Drive Trash? You can still recover it from Drive Trash for 30 days.`,
+      details: [`File: ${file.name}`],
+      confirmLabel: 'Move to Trash',
+      tone: 'danger',
+      onConfirm: async () => {
+        const token = await getAccessToken();
+        if (!token) {
+          showToast('Google Workspace session expired. Please reconnect.');
+          return;
+        }
+        await trashDriveFile(token, file.id);
+        setDriveFiles((prev) => prev.filter((f) => f.id !== file.id));
+        showToast(`Moved "${file.name}" to Google Drive Trash.`);
+      },
+    });
+  };
+
+  const handleCreateOrdersSheet = async () => {
+    const token = await getAccessToken();
+    if (!token) {
+      await handleGoogleSignIn(true);
+      return;
+    }
+    const allOrders = latestSnapshotRef.current.orders;
+    if (allOrders.length === 0) {
+      showToast('Add at least one order before exporting to Google Sheets.');
+      return;
+    }
+    setDriveBusy(true);
+    try {
+      const result = await createOrdersSpreadsheet(token, allOrders);
+      setLastSpreadsheetUrl(result.spreadsheetUrl);
+      showToast(`Exported ${allOrders.length} order(s) to a new Google Sheet.`);
+      await refreshDriveFilesList(token);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Google Sheets export failed.');
+    } finally {
+      setDriveBusy(false);
+    }
+  };
+
+  const confirmAndSyncSpreadsheet = async (token: string, spreadsheetId: string, name: string) => {
+    const meta = await getSpreadsheetMetadata(token, spreadsheetId);
+    const firstTab = meta.sheets[0]?.title || 'Orders Tracker';
+    const allOrders = latestSnapshotRef.current.orders;
+    setConfirmDialog({
+      title: 'Update Google Sheet with Order Tracker?',
+      description: `Replace rows in tab "${firstTab}" of "${meta.title || name}" with all ${allOrders.length} saved order(s)?`,
+      details: [
+        `Spreadsheet: ${meta.title || name}`,
+        `Target Sheet Tab: ${firstTab}`,
+        `Orders to Write: ${allOrders.length}`,
+      ],
+      confirmLabel: 'Sync Orders to Sheet',
+      tone: 'primary',
+      onConfirm: async () => {
+        const res = await syncOrdersToExistingSheet(token, spreadsheetId, firstTab, allOrders);
+        setLastSpreadsheetUrl(res.spreadsheetUrl);
+        showToast(`Synced ${allOrders.length} order(s) to "${meta.title}" (${firstTab}).`);
+      },
+    });
+  };
+
+  const handlePickWithGooglePicker = async (mode: 'backup' | 'spreadsheet' | 'all' = 'all') => {
+    const token = await getAccessToken();
+    if (!token) {
+      await handleGoogleSignIn(true);
+      return;
+    }
+    try {
+      const picked = await openGooglePicker(token, mode);
+      if (!picked) return;
+      if (
+        picked.mimeType === 'application/vnd.google-apps.spreadsheet' ||
+        mode === 'spreadsheet'
+      ) {
+        await confirmAndSyncSpreadsheet(token, picked.id, picked.name);
+      } else if (
+        picked.mimeType === 'application/json' ||
+        picked.name.toLowerCase().endsWith('.json')
+      ) {
+        handleRestoreDriveBackup({
+          id: picked.id,
+          name: picked.name,
+          mimeType: picked.mimeType,
+          webViewLink: picked.url,
+        });
+      } else {
+        showToast(`Selected "${picked.name}". Pick a .json backup to restore or a Google Sheet to sync.`);
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Google Picker failed.');
+    }
   };
 
   const totals = useMemo(
@@ -535,9 +977,13 @@ export default function App() {
     const nextCatalog = commitCatalog((prev) =>
       prev.map((item) => (item.id === itemId ? { ...item, ...patch } : item))
     );
+    const updatedItem = nextCatalog.find((item) => item.id === itemId);
+    if (updatedItem) {
+      syncSingleCatalogItemCloud(updatedItem);
+    }
     if (editingOrderId && (quantities[itemId] || 0) > 0) {
       const nextTotals = calculateQuoteTotals(nextCatalog, quantities, pricing);
-      commitOrders((prev) =>
+      const updatedOrders = commitOrders((prev) =>
         prev.map((o) =>
           o.id === editingOrderId
             ? {
@@ -551,6 +997,8 @@ export default function App() {
             : o
         )
       );
+      const linked = updatedOrders.find((o) => o.id === editingOrderId);
+      if (linked) syncSingleOrderCloud(linked);
     }
   };
 
@@ -652,8 +1100,9 @@ export default function App() {
   };
 
   const handleSaveOrder = () => {
-    if (totals.grandTotal <= 0) {
-      showToast('Add at least one item or fee before saving.');
+    const hasClientInfo = customer.name.trim() !== '' || customer.contact.trim() !== '';
+    if (totals.grandTotal <= 0 && !hasClientInfo) {
+      showToast('Add at least one item, fee, or customer name before saving.');
       return;
     }
 
@@ -701,7 +1150,8 @@ export default function App() {
       };
       setOrderStatus(nextStatus);
       commitOrders((prev) => prev.map((o) => (o.id === existing.id ? updated : o)));
-      showToast(`Updated ${invoiceNumber} & synced inventory stock!`);
+      syncSingleOrderCloud(updated);
+      showToast(`Updated ${invoiceNumber} & saved to Order Tracker!`);
     } else {
       const nextDeducted = { ...quantities };
       const syncedCatalog = applyStockDeltas({}, nextDeducted);
@@ -739,9 +1189,69 @@ export default function App() {
       };
       setOrderStatus(initialStatus);
       commitOrders((prev) => [newOrder, ...prev]);
+      syncSingleOrderCloud(newOrder);
       setEditingOrderId(newOrder.id);
-      showToast(`Saved ${newOrder.invoiceNumber} & deducted inventory stock!`);
+      showToast(`Saved ${newOrder.invoiceNumber} to Order Tracker!`);
     }
+  };
+
+  const handleSaveAsNewOrder = () => {
+    const hasClientInfo = customer.name.trim() !== '' || customer.contact.trim() !== '';
+    if (totals.grandTotal <= 0 && !hasClientInfo) {
+      showToast('Add at least one item, fee, or customer name before saving.');
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const existing = editingOrderId
+      ? latestSnapshotRef.current.orders.find((o) => o.id === editingOrderId)
+      : null;
+
+    const nextInvoiceRef =
+      existing && existing.invoiceNumber === invoiceNumber
+        ? generateInvoiceNumber(shop.invoicePrefix)
+        : invoiceNumber.trim() || generateInvoiceNumber(shop.invoicePrefix);
+
+    const nextDeducted = { ...quantities };
+    const syncedCatalog = applyStockDeltas({}, nextDeducted);
+    const syncedTotals = calculateQuoteTotals(syncedCatalog, quantities, pricing);
+
+    const totalReceived = Number((downpaymentPaid + deliveryPaidAmount).toFixed(2));
+    const initialStatus: OrderStatus =
+      totalReceived >= syncedTotals.grandTotal && syncedTotals.grandTotal > 0
+        ? 'Fully Paid — Completed'
+        : downpaymentPaid >= syncedTotals.requiredDownpayment && downpaymentPaid > 0
+        ? '50% DP Paid — In Production'
+        : orderStatus;
+
+    const newOrder: SavedOrder = {
+      id: `ord-${Date.now()}`,
+      invoiceNumber: nextInvoiceRef,
+      documentType,
+      customer: {
+        ...customer,
+        name: customer.name.trim() || 'Walk-in / Online Client',
+      },
+      quantities: { ...quantities },
+      stockDeducted: nextDeducted,
+      catalogSnapshot: syncedCatalog
+        .filter((c) => (quantities[c.id] || 0) > 0)
+        .map((c) => ({ ...c })),
+      pricing: { ...pricing },
+      totals: syncedTotals,
+      dpPaidAmount: totalReceived,
+      downpaymentPaid,
+      deliveryPaidAmount,
+      status: initialStatus,
+      createdAt: now,
+      updatedAt: now,
+    };
+    setInvoiceNumber(nextInvoiceRef);
+    setOrderStatus(initialStatus);
+    commitOrders((prev) => [newOrder, ...prev]);
+    syncSingleOrderCloud(newOrder);
+    setEditingOrderId(newOrder.id);
+    showToast(`Saved new order ${newOrder.invoiceNumber} to Order Tracker!`);
   };
 
   const handleLoadOrder = (order: SavedOrder, targetTab: ActiveTab = 'calculator') => {
@@ -795,6 +1305,7 @@ export default function App() {
       updatedAt: now,
     };
     commitOrders((prev) => [copy, ...prev]);
+    syncSingleOrderCloud(copy);
     showToast(`Duplicated order as ${newRef} & updated inventory.`);
   };
 
@@ -821,7 +1332,7 @@ export default function App() {
       }
       const nextTotal = Number((nextDp + nextDelivery).toFixed(2));
 
-      commitOrders((prev) =>
+      const updatedList = commitOrders((prev) =>
         prev.map((o) =>
           o.id === orderId
             ? {
@@ -836,6 +1347,8 @@ export default function App() {
             : o
         )
       );
+      const updatedOrder = updatedList.find((o) => o.id === orderId);
+      if (updatedOrder) syncSingleOrderCloud(updatedOrder);
 
       if (editingOrderId === orderId) {
         setOrderStatus(status);
@@ -885,7 +1398,7 @@ export default function App() {
     }
 
     let resolvedStatusForActive: OrderStatus | null = null;
-    commitOrders((prev) =>
+    const updatedList = commitOrders((prev) =>
       prev.map((o) => {
         if (o.id !== orderId) return o;
         let nextStatus: OrderStatus = o.status;
@@ -908,6 +1421,8 @@ export default function App() {
         };
       })
     );
+    const updatedOrder = updatedList.find((o) => o.id === orderId);
+    if (updatedOrder) syncSingleOrderCloud(updatedOrder);
     if (editingOrderId === orderId) {
       setDownpaymentPaid(updatedDp);
       setDeliveryPaidAmount(updatedDelivery);
@@ -1001,6 +1516,7 @@ export default function App() {
     };
 
     commitOrders((prev) => [newOrder, ...prev]);
+    syncSingleOrderCloud(newOrder);
     showToast(`Saved ${newOrder.invoiceNumber} to Order Tracker!`);
   };
 
@@ -1041,7 +1557,7 @@ export default function App() {
       name: patch.customer.name.trim() || 'Walk-in / Online Client',
     };
 
-    commitOrders((prev) =>
+    const updatedList = commitOrders((prev) =>
       prev.map((o) =>
         o.id === orderId
           ? {
@@ -1059,6 +1575,8 @@ export default function App() {
           : o
       )
     );
+    const updatedOrder = updatedList.find((o) => o.id === orderId);
+    if (updatedOrder) syncSingleOrderCloud(updatedOrder);
 
     if (editingOrderId === orderId) {
       setInvoiceNumber(updatedRef);
@@ -1222,6 +1740,9 @@ export default function App() {
       applyStockDeltas(prevDeducted, {});
     }
     commitOrders((prev) => prev.filter((o) => o.id !== orderId));
+    if (authUser && authUser.emailVerified && navigator.onLine) {
+      void deleteOrderFromCloud(authUser.uid, orderId).catch(() => {});
+    }
     if (editingOrderId === orderId) {
       setEditingOrderId(null);
     }
@@ -1230,6 +1751,7 @@ export default function App() {
 
   const handleAddInventoryItem = (item: CatalogItem) => {
     commitCatalog((prev) => [item, ...prev]);
+    syncSingleCatalogItemCloud(item);
     showToast(`Added "${item.name}" (${item.stockQty} in stock) to Inventory.`);
   };
 
@@ -1237,7 +1759,7 @@ export default function App() {
     const target = latestSnapshotRef.current.catalog.find((i) => i.id === itemId);
     if (!target || target.stockQty <= 0) return;
     const actualSold = Math.min(qtySold, target.stockQty);
-    commitCatalog((prev) =>
+    const updatedCatalog = commitCatalog((prev) =>
       prev.map((item) =>
         item.id === itemId
           ? {
@@ -1248,6 +1770,8 @@ export default function App() {
           : item
       )
     );
+    const updatedItem = updatedCatalog.find((i) => i.id === itemId);
+    if (updatedItem) syncSingleCatalogItemCloud(updatedItem);
     showToast(`Sold ${actualSold}× ${target.name} (${target.stockQty - actualSold} left).`);
   };
 
@@ -1358,6 +1882,9 @@ export default function App() {
   };
 
   const hasActiveQuote = totals.lines.length > 0 || totals.layoutFee > 0;
+  const hasUnsavedCustomerOrQuote =
+    !editingOrderId &&
+    (hasActiveQuote || customer.name.trim() !== '' || customer.contact.trim() !== '');
   const activeEditingOrder = editingOrderId
     ? orders.find((o) => o.id === editingOrderId)
     : null;
@@ -1370,12 +1897,39 @@ export default function App() {
         onSelectTab={setActiveTab}
         onPrimarySave={handleSaveOrder}
         orderCount={orders.length}
-        activeItemCount={hasActiveQuote ? Math.max(1, totals.itemCount) : 0}
+        activeItemCount={
+          hasActiveQuote || customer.name.trim() !== '' ? Math.max(1, totals.itemCount) : 0
+        }
         logoUrl={shop.customLogoDataUrl}
+        authUser={authUser}
+        authLoading={authLoading}
+        onGoogleSignIn={() => handleGoogleSignIn(false)}
+        onLogout={handleLogout}
       />
 
       {/* Offline Connectivity Indicator */}
       <OfflineIndicator />
+
+      {/* Explicit Confirmation Modal for Workspace API Mutations */}
+      <ConfirmModal
+        dialog={confirmDialog}
+        busy={confirmBusy}
+        onCancel={() => {
+          if (!confirmBusy) setConfirmDialog(null);
+        }}
+        onConfirm={async () => {
+          if (!confirmDialog) return;
+          setConfirmBusy(true);
+          try {
+            await confirmDialog.onConfirm();
+            setConfirmDialog(null);
+          } catch (err) {
+            showToast(err instanceof Error ? err.message : 'Action failed.');
+          } finally {
+            setConfirmBusy(false);
+          }
+        }}
+      />
 
       {/* Live Toast Feedback */}
       {toastMessage && (
@@ -1396,16 +1950,17 @@ export default function App() {
               invoiceNumber={invoiceNumber}
               editingOrderId={editingOrderId}
               copied={copied}
-              hasItems={hasActiveQuote}
+              hasItems={hasActiveQuote || customer.name.trim() !== ''}
               onCopyQuote={handleCopyQuote}
               onOpenInvoice={() => setActiveTab('invoice')}
               onSaveOrder={handleSaveOrder}
+              onSaveAsNewOrder={handleSaveAsNewOrder}
               onResetDefaultQuote={handleResetDefaultQuote}
               onClearAll={handleClearAll}
             />
             <QuoteCalculatorView
               shop={shop}
-              onUpdateShop={commitShop}
+              onUpdateShop={handleUpdateShopWithCloud}
               invoiceNumber={invoiceNumber}
               onChangeInvoiceNumber={handleChangeInvoiceNumber}
               customer={customer}
@@ -1439,10 +1994,12 @@ export default function App() {
             downpaymentPaid={downpaymentPaid}
             deliveryPaidAmount={deliveryPaidAmount}
             orderStatus={orderStatus}
+            editingOrderId={editingOrderId}
             onUpdateInvoicePayments={handleUpdateInvoicePayments}
             copied={copied}
             onCopyQuote={handleCopyQuote}
             onSaveOrder={handleSaveOrder}
+            onSaveAsNewOrder={handleSaveAsNewOrder}
             onBackToCalculator={() => setActiveTab('calculator')}
           />
         )}
@@ -1452,6 +2009,18 @@ export default function App() {
             orders={orders}
             catalog={catalog}
             invoicePrefix={shop.invoicePrefix}
+            unsavedQuoteInfo={
+              hasUnsavedCustomerOrQuote
+                ? {
+                    invoiceNumber,
+                    customerName: customer.name.trim() || 'Walk-in / Online Client',
+                    grandTotal: totals.grandTotal,
+                    totalUnits: totals.totalUnits,
+                  }
+                : null
+            }
+            hasWorkspaceToken={Boolean(workspaceToken)}
+            onSaveActiveQuote={handleSaveOrder}
             onCreateOrder={handleQuickCreateOrder}
             onUpdateOrderDetails={handleUpdateOrderDetails}
             onUpdateStatus={handleUpdateOrderStatus}
@@ -1465,6 +2034,9 @@ export default function App() {
               handleClearAll();
               setActiveTab('calculator');
             }}
+            onExportGoogleSheet={handleCreateOrdersSheet}
+            onSyncPickedGoogleSheet={() => handlePickWithGooglePicker('spreadsheet')}
+            onGoogleSignIn={() => handleGoogleSignIn(true)}
           />
         )}
 
@@ -1497,15 +2069,31 @@ export default function App() {
             catalog={catalog}
             orders={orders}
             activeSession={currentSession}
-            onUpdateShop={commitShop}
+            authUser={authUser}
+            hasWorkspaceToken={Boolean(workspaceToken)}
+            authLoading={authLoading}
+            driveFiles={driveFiles}
+            driveBusy={driveBusy}
+            lastSpreadsheetUrl={lastSpreadsheetUrl}
+            onUpdateShop={handleUpdateShopWithCloud}
             onResetCatalogDefaults={handleResetCatalogDefaults}
             onRestoreFullBackup={handleRestoreFullBackup}
+            onGoogleSignIn={handleGoogleSignIn}
+            onLogout={handleLogout}
+            onSyncAllToFirestore={handleSyncAllToFirestore}
+            onRefreshDriveFiles={() => refreshDriveFilesList()}
+            onCreateDriveBackup={handleCreateDriveBackup}
+            onOverwriteDriveBackup={handleOverwriteDriveBackup}
+            onRestoreDriveBackup={handleRestoreDriveBackup}
+            onTrashDriveFile={handleTrashDriveFile}
+            onPickWithGooglePicker={handlePickWithGooglePicker}
+            onCreateOrdersSheet={handleCreateOrdersSheet}
           />
         )}
       </main>
 
       <footer className="no-print mx-auto max-w-[1280px] px-4 py-6 text-center text-xs text-slate-400 sm:px-6">
-        {shop.businessName} {shop.subBrand} · {shop.tagline} · All inventory, invoices, orders, settings &amp; active edits save automatically in your browser.
+        {shop.businessName} {shop.subBrand} · {shop.tagline} · All inventory, invoices, orders, settings &amp; active edits save automatically offline and to your cloud account.
       </footer>
     </div>
   );

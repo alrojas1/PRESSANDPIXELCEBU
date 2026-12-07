@@ -1,6 +1,9 @@
 import React from 'react';
+import { User } from 'firebase/auth';
+import { LogOut } from 'lucide-react';
 import { OFFICIAL_LOGO_URL } from '../data/defaultCatalog';
 import { ActiveTab } from '../types/printshop';
+import { GoogleSignInButton } from './GoogleSignInButton';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface TopBarProps {
@@ -10,6 +13,10 @@ interface TopBarProps {
   orderCount: number;
   activeItemCount: number;
   logoUrl?: string | null;
+  authUser: User | null;
+  authLoading?: boolean;
+  onGoogleSignIn: () => void;
+  onLogout: () => void;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -19,6 +26,10 @@ export const TopBar: React.FC<TopBarProps> = ({
   orderCount,
   activeItemCount,
   logoUrl,
+  authUser,
+  authLoading = false,
+  onGoogleSignIn,
+  onLogout,
 }) => {
   const navItems: { id: ActiveTab; label: string }[] = [
     { id: 'calculator', label: 'Quote Calculator' },
@@ -33,7 +44,7 @@ export const TopBar: React.FC<TopBarProps> = ({
 
   return (
     <header className="no-print sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-sm">
-      <div className="mx-auto flex max-w-[1280px] items-center justify-between gap-6 px-4 py-3 sm:px-6">
+      <div className="mx-auto flex max-w-[1280px] items-center justify-between gap-4 px-4 py-3 sm:px-6">
         <button
           type="button"
           onClick={() => onSelectTab('calculator')}
@@ -49,7 +60,7 @@ export const TopBar: React.FC<TopBarProps> = ({
 
         <nav
           aria-label="Primary workspace navigation"
-          className="hidden md:flex items-center gap-2 text-sm font-medium text-slate-600"
+          className="hidden md:flex items-center gap-1.5 text-sm font-medium text-slate-600 overflow-x-auto"
         >
           {navItems.map((item) => {
             const isActive = activeTab === item.id;
@@ -79,11 +90,36 @@ export const TopBar: React.FC<TopBarProps> = ({
 
         <div className="flex items-center gap-2 shrink-0">
           <PWAInstallButton variant="header" />
+          {authUser ? (
+            <div className="hidden sm:inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs text-slate-700">
+              <span className="max-w-[120px] truncate font-medium">
+                {authUser.displayName || authUser.email}
+              </span>
+              <button
+                type="button"
+                onClick={onLogout}
+                title="Sign out"
+                aria-label="Sign out"
+                className="rounded p-1 text-slate-500 hover:bg-slate-200/70 hover:text-slate-900 cursor-pointer"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          ) : (
+            <div className="hidden sm:block">
+              <GoogleSignInButton
+                onClick={onGoogleSignIn}
+                disabled={authLoading}
+                label={authLoading ? 'Signing in...' : 'Sign in'}
+                compact
+              />
+            </div>
+          )}
           <button
             type="button"
             onClick={onPrimarySave}
             disabled={activeItemCount === 0}
-            className="px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-45 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+            className="px-3.5 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-45 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
           >
             Save Order
           </button>

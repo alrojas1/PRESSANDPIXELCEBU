@@ -1,4 +1,4 @@
-import React, { useMemo, useRef } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Copy,
@@ -10,6 +10,7 @@ import {
   Plus,
   Save,
   Search,
+  Sheet,
   Trash2,
   Upload,
   X,
@@ -33,10 +34,20 @@ import {
 } from '../utils/formatters';
 import { usePersistedSectionState } from '../utils/storage';
 
+export interface UnsavedQuoteInfo {
+  invoiceNumber: string;
+  customerName: string;
+  grandTotal: number;
+  totalUnits: number;
+}
+
 interface OrderTrackerViewProps {
   orders: SavedOrder[];
   catalog: CatalogItem[];
   invoicePrefix: string;
+  unsavedQuoteInfo: UnsavedQuoteInfo | null;
+  hasWorkspaceToken: boolean;
+  onSaveActiveQuote: () => void;
   onCreateOrder: (input: QuickOrderInput) => void;
   onUpdateOrderDetails: (orderId: string, patch: OrderDetailsPatch) => void;
   onUpdateStatus: (orderId: string, status: OrderStatus) => void;
@@ -47,6 +58,9 @@ interface OrderTrackerViewProps {
   onDeleteOrder: (orderId: string) => void;
   onImportOrders: (imported: SavedOrder[]) => void;
   onStartNewQuote: () => void;
+  onExportGoogleSheet: () => void;
+  onSyncPickedGoogleSheet: () => void;
+  onGoogleSignIn: () => void;
 }
 
 const ORDER_STATUSES: OrderStatus[] = [
@@ -177,6 +191,9 @@ export const OrderTrackerView: React.FC<OrderTrackerViewProps> = ({
   orders,
   catalog,
   invoicePrefix,
+  unsavedQuoteInfo,
+  hasWorkspaceToken,
+  onSaveActiveQuote,
   onCreateOrder,
   onUpdateOrderDetails,
   onUpdateStatus,
@@ -187,7 +204,11 @@ export const OrderTrackerView: React.FC<OrderTrackerViewProps> = ({
   onDeleteOrder,
   onImportOrders,
   onStartNewQuote,
+  onExportGoogleSheet,
+  onSyncPickedGoogleSheet,
+  onGoogleSignIn,
 }) => {
+  const [quickAddError, setQuickAddError] = useState<string | null>(null);
   const [draft, setDraft] = usePersistedSectionState<OrderTrackerDraft>(
     'orders',
     DEFAULT_ORDER_TRACKER_DRAFT
@@ -399,10 +420,19 @@ export const OrderTrackerView: React.FC<OrderTrackerViewProps> = ({
     const unitPrice = Math.max(0, Number(quickAdd.unitPrice) || 0);
     const unitCost = Math.max(0, Number(quickAdd.unitCost) || 0);
     const layoutFee = Math.max(0, Number(quickAdd.layoutFee) || 0);
-    if (!quickAdd.catalogItemId && !quickAdd.customItemName.trim() && layoutFee <= 0) {
+    const hasAnyDetail =
+      Boolean(quickAdd.catalogItemId) ||
+      quickAdd.customItemName.trim() !== '' ||
+      quickAdd.customerName.trim() !== '' ||
+      unitPrice > 0 ||
+      layoutFee > 0;
+
+    if (!hasAnyDetail) {
+      setQuickAddError('Enter a customer name, select a product, or type a job description first.');
       return;
     }
 
+    setQuickAddError(null);
     onCreateOrder({
       invoiceNumber: quickAdd.invoiceNumber.trim() || generateInvoiceNumber(invoicePrefix),
       documentType: quickAdd.documentType,
@@ -484,6 +514,29 @@ export const OrderTrackerView: React.FC<OrderTrackerViewProps> = ({
 
   return (
     <div className="space-y-5">
+      {unsavedQuoteInfo && (
+        <section
+          aria-label="Unsaved quote draft reminder"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950"
+        >
+          <div>
+            <span className="font-bold">Unsaved Quote Draft in Calculator: </span>
+            <span>
+              #{unsavedQuoteInfo.invoiceNumber} · {unsavedQuoteInfo.customerName} ·{' '}
+              {unsavedQuoteInfo.totalUnits} pcs ({formatPHP(unsavedQuoteInfo.grandTotal)})
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={onSaveActiveQuote}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 cursor-pointer whitespace-nowrap"
+          >
+            <Save className="h-3.5 w-3.5" />
+            <span>Save Active Quote to Tracker</span>
+          </button>
+        </section>
+      )}
+
       {/* Portfolio KPI Strip */}
       <section aria-label="Order tracker metrics" className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-xl border border-slate-200 bg-white p-4">
@@ -529,7 +582,7 @@ export const OrderTrackerView: React.FC<OrderTrackerViewProps> = ({
               Saved Quotes &amp; Excel Order Tracker Log
             </h2>
             <p className="text-xs text-slate-500">
-              Log orders directly, edit client/payment records inline, or export to Excel (.csv). All entries save automatically.
+              Log orders directly, sync to Google Sheets, or export to Excel (.csv). All entries save automatically offline and to your account.
             </p>
           </div>
 
@@ -555,6 +608,38 @@ export const OrderTrackerView: React.FC<OrderTrackerViewProps> = ({
               <Plus className="h-3.5 w-3.5" />
               <span>Multi-Item Calculator</span>
             </button>
+
+            {hasWorkspaceToken ? (
+              <>
+                <button
+                  type="button"
+                  onClick={onExportGoogleSheet}
+                  disabled={orders.length === 0}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-45 whitespace-nowrap cursor-pointer"
+                >
+                  <Sheet className="h-3.5 w-3.5" />
+                  <span>New Google Sheet</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onSyncPickedGoogleSheet}
+                  disabled={orders.length === 0}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-45 whitespace-nowrap cursor-pointer"
+                >
+                  <FolderOpen className="h-3.5 w-3.5" />
+                  <span>Sync to Picked Sheet</span>
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={onGoogleSignIn}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 whitespace-nowrap cursor-pointer"
+              >
+                <Sheet className="h-3.5 w-3.5" />
+                <span>Connect Google Sheets</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -801,18 +886,24 @@ export const OrderTrackerView: React.FC<OrderTrackerViewProps> = ({
               </label>
             </div>
 
+            {quickAddError && (
+              <p className="mt-2.5 text-xs font-semibold text-red-700">{quickAddError}</p>
+            )}
+
             <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setDraft((prev) => ({ ...prev, quickAdd: createEmptyQuickAddDraft() }))}
+                onClick={() => {
+                  setQuickAddError(null);
+                  setDraft((prev) => ({ ...prev, quickAdd: createEmptyQuickAddDraft() }));
+                }}
                 className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                disabled={!quickAdd.catalogItemId && !quickAdd.customItemName.trim() && quickLayoutNum <= 0}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-4 py-1.5 text-xs font-semibold text-white hover:bg-blue-800 disabled:opacity-45 cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-4 py-1.5 text-xs font-semibold text-white hover:bg-blue-800 cursor-pointer"
               >
                 <Save className="h-3.5 w-3.5" />
                 <span>Save Order to Tracker</span>
