@@ -1,3 +1,4 @@
+import { clearAccessToken } from '../lib/firebase';
 import { SavedOrder } from '../types/printshop';
 import { formatPHP, resolveOrderPayments } from './formatters';
 import { WorkspaceBackupPayload } from './storage';
@@ -35,7 +36,17 @@ const DRIVE_UPLOAD_API = 'https://www.googleapis.com/upload/drive/v3';
 const SHEETS_API = 'https://sheets.googleapis.com/v4';
 export const DRIVE_BACKUP_FILENAME = 'press-pixel-cebu-backup.json';
 
+function ensureOnline(actionLabel: string): void {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    throw new Error(`You are offline. Reconnect to the internet to ${actionLabel}.`);
+  }
+}
+
 async function parseGoogleError(res: Response, fallback: string): Promise<string> {
+  if (res.status === 401) {
+    clearAccessToken();
+    return 'Google Workspace session expired. Please reconnect your Google account.';
+  }
   try {
     const json = (await res.json()) as { error?: { message?: string } };
     if (json?.error?.message) return json.error.message;
@@ -48,6 +59,7 @@ async function parseGoogleError(res: Response, fallback: string): Promise<string
 export async function listDriveBackupAndSheetFiles(
   accessToken: string
 ): Promise<DriveFileSummary[]> {
+  ensureOnline('load Google Drive files');
   const q = encodeURIComponent(
     "trashed = false and (name contains 'press-pixel' or name contains 'Press & Pixel' or mimeType = 'application/vnd.google-apps.spreadsheet' or mimeType = 'application/json')"
   );
@@ -367,15 +379,19 @@ export async function syncOrdersToExistingSheet(
   sheetTitle: string,
   orders: SavedOrder[]
 ): Promise<{ updatedRows: number; spreadsheetUrl: string }> {
+  ensureOnline('sync orders to Google Sheets');
   const safeTab = escapeSheetTitle(sheetTitle);
-  const clearRange = encodeURIComponent(`${safeTab}!A1:Z1000`);
-  await fetch(
+  const clearRange = encodeURIComponent(`${safeTab}!A:Z`);
+  const clearRes = await fetch(
     `${SHEETS_API}/spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${clearRange}:clear`,
     {
       method: 'POST',
       headers: { Authorization: `Bearer ${accessToken}` },
     }
   );
+  if (!clearRes.ok) {
+    throw new Error(await parseGoogleError(clearRes, 'Failed to clear existing Google Sheet tab'));
+  }
 
   const rows = buildOrdersSheetRows(orders);
   const writeRange = encodeURIComponent(`${safeTab}!A1:R${rows.length}`);

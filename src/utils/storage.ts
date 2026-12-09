@@ -17,6 +17,7 @@ export const STORAGE_KEYS = {
   SESSION: 'ppc_sub_session_v2',
   UI_DRAFTS: 'ppc_sub_ui_drafts_v2',
   META: 'ppc_sub_meta_v2',
+  DELETED_ORDERS: 'ppc_sub_deleted_orders_v2',
 } as const;
 
 const LEGACY_STORAGE_KEYS = [
@@ -111,6 +112,27 @@ export function getMaxOrderUpdatedAt(list: SavedOrder[]): number {
     }
   }
   return maxTs;
+}
+
+export function getPendingDeletedOrderIds(): string[] {
+  const raw = readStorageJson<string[]>(STORAGE_KEYS.DELETED_ORDERS);
+  return Array.isArray(raw) ? raw.filter((id) => typeof id === 'string' && id.length > 0) : [];
+}
+
+export function queuePendingDeletedOrderId(orderId: string): string[] {
+  const existing = getPendingDeletedOrderIds();
+  if (existing.includes(orderId)) return existing;
+  const next = [...existing, orderId].slice(-200);
+  writeStorageJson(STORAGE_KEYS.DELETED_ORDERS, next, true);
+  return next;
+}
+
+export function clearPendingDeletedOrderId(orderId: string): string[] {
+  const existing = getPendingDeletedOrderIds();
+  if (!existing.includes(orderId)) return existing;
+  const next = existing.filter((id) => id !== orderId);
+  writeStorageJson(STORAGE_KEYS.DELETED_ORDERS, next, true);
+  return next;
 }
 
 export function freeLegacyLocalStorageQuota(): void {

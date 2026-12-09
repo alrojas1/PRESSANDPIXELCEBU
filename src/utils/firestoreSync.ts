@@ -18,6 +18,7 @@ import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import {
   CatalogItem,
   CustomerDetails,
+  MasterSectionId,
   OrderStatus,
   PricingSettings,
   SavedOrder,
@@ -39,6 +40,14 @@ const ALLOWED_DELIVERY: CustomerDetails['deliveryMethod'][] = [
   'Lalamove / Maxim',
   'GrabExpress',
   'LBC / J&T Nationwide',
+];
+
+const ALLOWED_MASTER_SECTIONS: MasterSectionId[] = [
+  'mugs_drinkware',
+  'apparel_caps',
+  'accessories_textiles',
+  'cardboard_ceramics_metal',
+  'glass_plaques',
 ];
 
 export function sanitizeFirestoreId(raw: string, fallback = 'item'): string {
@@ -282,11 +291,38 @@ export async function pushCatalogItemToCloud(
       lowStockThreshold: Math.max(0, Number(item.lowStockThreshold) || 0),
       soldCount: Math.max(0, Number(item.soldCount) || 0),
       isCustom: Boolean(item.isCustom),
+      masterSection: item.masterSection ? clampString(item.masterSection, 64) : null,
+      directRetail:
+        typeof item.directRetail === 'number' ? Math.max(0, item.directRetail) : null,
+      directMinFloor:
+        typeof item.directMinFloor === 'number' ? Math.max(0, item.directMinFloor) : null,
+      resellerBuy1_9:
+        typeof item.resellerBuy1_9 === 'number' ? Math.max(0, item.resellerBuy1_9) : null,
+      resellerBuy10_50:
+        typeof item.resellerBuy10_50 === 'number' ? Math.max(0, item.resellerBuy10_50) : null,
+      resellerBuy51Plus:
+        typeof item.resellerBuy51Plus === 'number' ? Math.max(0, item.resellerBuy51Plus) : null,
+      resellerMinFloor:
+        typeof item.resellerMinFloor === 'number' ? Math.max(0, item.resellerMinFloor) : null,
+      mandatoryMsrp:
+        typeof item.mandatoryMsrp === 'number' ? Math.max(0, item.mandatoryMsrp) : null,
       createdAt: createdAt ?? serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteCatalogItemFromCloud(rawUid: string, rawItemId: string): Promise<void> {
+  const uid = sanitizeFirestoreId(rawUid);
+  const itemId = sanitizeFirestoreId(rawItemId);
+  const path = `users/${uid}/catalog/${itemId}`;
+  try {
+    await deleteDoc(doc(db, 'users', uid, 'catalog', itemId));
+    createdAtCache.delete(path);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
 
@@ -421,6 +457,7 @@ function hydrateSavedOrderFromFirestore(
 
 export async function fetchCloudWorkspaceSnapshot(rawUid: string): Promise<{
   shopPatch: Partial<ShopProfile> | null;
+  shopClientUpdatedAt: string | null;
   orders: SavedOrder[];
   catalogOverrides: Partial<CatalogItem>[];
 }> {
@@ -430,11 +467,15 @@ export async function fetchCloudWorkspaceSnapshot(rawUid: string): Promise<{
   const catalogPath = `users/${uid}/catalog`;
 
   let shopPatch: Partial<ShopProfile> | null = null;
+  let shopClientUpdatedAt: string | null = null;
   try {
     const shopSnap = await getDoc(doc(db, 'users', uid, 'private', 'shopProfile'));
     if (shopSnap.exists()) {
       const d = shopSnap.data();
       if (d.createdAt) createdAtCache.set(shopPath, d.createdAt);
+      if (typeof d.clientUpdatedAt === 'string') {
+        shopClientUpdatedAt = d.clientUpdatedAt;
+      }
       shopPatch = {
         businessName: d.businessName,
         subBrand: d.subBrand,
@@ -494,13 +535,36 @@ export async function fetchCloudWorkspaceSnapshot(rawUid: string): Promise<{
         lowStockThreshold: data.lowStockThreshold,
         soldCount: data.soldCount,
         isCustom: data.isCustom,
+        ...(typeof data.masterSection === 'string' &&
+        ALLOWED_MASTER_SECTIONS.includes(data.masterSection as MasterSectionId)
+          ? { masterSection: data.masterSection as MasterSectionId }
+          : {}),
+        ...(typeof data.directRetail === 'number' ? { directRetail: data.directRetail } : {}),
+        ...(typeof data.directMinFloor === 'number'
+          ? { directMinFloor: data.directMinFloor }
+          : {}),
+        ...(typeof data.resellerBuy1_9 === 'number'
+          ? { resellerBuy1_9: data.resellerBuy1_9 }
+          : {}),
+        ...(typeof data.resellerBuy10_50 === 'number'
+          ? { resellerBuy10_50: data.resellerBuy10_50 }
+          : {}),
+        ...(typeof data.resellerBuy51Plus === 'number'
+          ? { resellerBuy51Plus: data.resellerBuy51Plus }
+          : {}),
+        ...(typeof data.resellerMinFloor === 'number'
+          ? { resellerMinFloor: data.resellerMinFloor }
+          : {}),
+        ...(typeof data.mandatoryMsrp === 'number'
+          ? { mandatoryMsrp: data.mandatoryMsrp }
+          : {}),
       });
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, catalogPath);
   }
 
-  return { shopPatch, orders, catalogOverrides };
+  return { shopPatch, shopClientUpdatedAt, orders, catalogOverrides };
 }
 
 export function subscribeCloudOrders(

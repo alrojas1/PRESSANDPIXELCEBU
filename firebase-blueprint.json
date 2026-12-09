@@ -311,6 +311,31 @@
         "isCustom": {
           "type": "boolean"
         },
+        "masterSection": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "directRetail": {
+          "type": "number"
+        },
+        "directMinFloor": {
+          "type": "number"
+        },
+        "resellerBuy1_9": {
+          "type": "number"
+        },
+        "resellerBuy10_50": {
+          "type": "number"
+        },
+        "resellerBuy51Plus": {
+          "type": "number"
+        },
+        "resellerMinFloor": {
+          "type": "number"
+        },
+        "mandatoryMsrp": {
+          "type": "number"
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"

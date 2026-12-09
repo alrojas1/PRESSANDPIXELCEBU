@@ -209,6 +209,7 @@ export const OrderTrackerView: React.FC<OrderTrackerViewProps> = ({
   onGoogleSignIn,
 }) => {
   const [quickAddError, setQuickAddError] = useState<string | null>(null);
+  const [importError, setImportError] = useState<string | null>(null);
   const [draft, setDraft] = usePersistedSectionState<OrderTrackerDraft>(
     'orders',
     DEFAULT_ORDER_TRACKER_DRAFT
@@ -225,6 +226,10 @@ export const OrderTrackerView: React.FC<OrderTrackerViewProps> = ({
     ...createEmptyEditOrderDraft(),
     ...(draft.editOrder ?? {}),
   };
+  const activeEditTarget = useMemo(
+    () => (editOrder.orderId ? orders.find((o) => o.id === editOrder.orderId) ?? null : null),
+    [orders, editOrder.orderId]
+  );
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const setStatusFilter = (val: 'All' | OrderStatus) =>
@@ -307,15 +312,20 @@ export const OrderTrackerView: React.FC<OrderTrackerViewProps> = ({
   const handleImportFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    setImportError(null);
     const reader = new FileReader();
     reader.onload = () => {
       try {
         const parsed = JSON.parse(String(reader.result));
         if (Array.isArray(parsed)) {
           onImportOrders(parsed);
+        } else if (parsed && typeof parsed === 'object' && Array.isArray((parsed as { orders?: unknown }).orders)) {
+          onImportOrders((parsed as { orders: SavedOrder[] }).orders);
+        } else {
+          setImportError('Unrecognized file format. Choose an Orders JSON export or full backup file.');
         }
       } catch {
-        // Ignore invalid JSON
+        setImportError('Invalid JSON file. Could not parse imported orders.');
       }
     };
     reader.readAsText(file);
@@ -679,6 +689,20 @@ export const OrderTrackerView: React.FC<OrderTrackerViewProps> = ({
           </div>
         </div>
 
+        {importError && (
+          <div className="mb-4 flex items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
+            <span>{importError}</span>
+            <button
+              type="button"
+              onClick={() => setImportError(null)}
+              className="rounded p-0.5 text-red-500 hover:bg-red-100 hover:text-red-800 cursor-pointer"
+              aria-label="Dismiss import error"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
         {/* Quick Add Order Form (Draft Persisted Across Close/Reopen) */}
         {quickAdd.isOpen && (
           <form
@@ -913,7 +937,7 @@ export const OrderTrackerView: React.FC<OrderTrackerViewProps> = ({
         )}
 
         {/* Inline Edit Order Details Panel (Draft Persisted Across Close/Reopen) */}
-        {editOrder.orderId && (
+        {activeEditTarget && (
           <form
             onSubmit={handleSaveEditOrder}
             className="mb-5 rounded-xl border border-violet-200 bg-violet-50/45 p-4"
@@ -927,14 +951,27 @@ export const OrderTrackerView: React.FC<OrderTrackerViewProps> = ({
                   Update client info, payment breakdown, dates, or notes directly in Order Tracker.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => updateEditOrder(createEmptyEditOrderDraft())}
-                className="rounded p-1 text-slate-500 hover:bg-violet-100 hover:text-slate-800 cursor-pointer"
-                aria-label="Close edit panel"
-              >
-                <X className="h-4 w-4" />
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onLoadOrder(activeEditTarget);
+                    updateEditOrder(createEmptyEditOrderDraft());
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg border border-violet-300 bg-white px-2.5 py-1 text-xs font-semibold text-violet-800 hover:bg-violet-100 cursor-pointer"
+                >
+                  <FolderOpen className="h-3.5 w-3.5" />
+                  <span>Edit Items in Calculator</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => updateEditOrder(createEmptyEditOrderDraft())}
+                  className="rounded p-1 text-slate-500 hover:bg-violet-100 hover:text-slate-800 cursor-pointer"
+                  aria-label="Close edit panel"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">

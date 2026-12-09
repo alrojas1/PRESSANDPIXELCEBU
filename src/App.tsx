@@ -37,6 +37,7 @@ import {
   ShopProfile,
 } from './types/printshop';
 import {
+  deleteCatalogItemFromCloud,
   deleteOrderFromCloud,
   ensureUserAccountDoc,
   fetchCloudWorkspaceSnapshot,
@@ -66,12 +67,15 @@ import {
 } from './utils/googleWorkspace';
 import {
   ActiveSessionState,
+  clearPendingDeletedOrderId,
   compactSavedOrders,
   freeLegacyLocalStorageQuota,
   getLocalKeyTimestamp,
   getMaxOrderUpdatedAt,
+  getPendingDeletedOrderIds,
   idbGetTimestamps,
   idbMirrorGet,
+  queuePendingDeletedOrderId,
   readStorageJson,
   recoverDraftsFromIdb,
   STORAGE_KEYS,
@@ -91,6 +95,28 @@ function createBlankCustomer(): CustomerDetails {
 }
 
 const VALID_TABS: ActiveTab[] = ['calculator', 'invoice', 'orders', 'inventory', 'master', 'settings'];
+const PENDING_CATALOG_SYNC_KEY = 'ppc_sub_pending_catalog_v2';
+
+function getPendingCatalogSyncIds(): string[] {
+  const raw = readStorageJson<string[]>(PENDING_CATALOG_SYNC_KEY);
+  return Array.isArray(raw) ? raw.filter((id) => typeof id === 'string' && id.length > 0) : [];
+}
+
+function queuePendingCatalogSyncId(itemId: string): void {
+  const current = getPendingCatalogSyncIds();
+  if (current.includes(itemId)) return;
+  writeStorageJson(PENDING_CATALOG_SYNC_KEY, [...current, itemId].slice(-200), true);
+}
+
+function clearPendingCatalogSyncId(itemId: string): void {
+  const current = getPendingCatalogSyncIds();
+  if (!current.includes(itemId)) return;
+  writeStorageJson(
+    PENDING_CATALOG_SYNC_KEY,
+    current.filter((id) => id !== itemId),
+    true
+  );
+}
 
 function normalizeCatalogItems(rawList: CatalogItem[]): CatalogItem[] {
   const defaultsMap = new Map(INITIAL_PRODUCTS.map((p) => [p.id, p]));
@@ -273,6 +299,9 @@ export default function App() {
   const [confirmBusy, setConfirmBusy] = useState(false);
   const shopSyncTimerRef = useRef<number | null>(null);
   const catalogSyncTimersRef = useRef<Map<string, number>>(new Map());
+  const orderSyncTimersRef = useRef<Map<string, number>>(new Map());
+  const authUserRef = useRef<User | null>(null);
+  authUserRef.current = authUser;
 
   const currentSession: ActiveSessionState = useMemo(
     () => ({
@@ -562,16 +591,36 @@ export default function App() {
     };
   }, []);
 
-  // Merge cloud Firestore workspace when signed in & listen for updates
+  // Merge cloud Firestore workspace when signed in, flush offline deletes/edits, & listen for updates
   useEffect(() => {
     if (!authReady || !authUser || !authUser.emailVerified) return;
     let cancelled = false;
     let unsubscribeOrders: (() => void) | undefined;
 
+    const getDeletedIdSet = () => new Set(getPendingDeletedOrderIds());
+
+    const flushPendingOrderDeletions = async (uid: string): Promise<void> => {
+      const pending = getPendingDeletedOrderIds();
+      for (const delId of pending) {
+        try {
+          await deleteOrderFromCloud(uid, delId);
+          clearPendingDeletedOrderId(delId);
+        } catch {
+          // Keep tombstone queued if offline or transient error
+        }
+      }
+    };
+
     const mergeOrdersByUpdatedAt = (localList: SavedOrder[], cloudList: SavedOrder[]): SavedOrder[] => {
+      const deletedSet = getDeletedIdSet();
       const merged = new Map<string, SavedOrder>();
-      for (const o of localList) merged.set(o.id, o);
+      for (const o of localList) {
+        if (!deletedSet.has(o.id)) {
+          merged.set(o.id, o);
+        }
+      }
       for (const co of cloudList) {
+        if (deletedSet.has(co.id)) continue;
         const existingLocal = merged.get(co.id);
         const cloudTs = Date.parse(co.updatedAt || '') || 0;
         const localTs = existingLocal ? Date.parse(existingLocal.updatedAt || '') || 0 : -1;
@@ -586,22 +635,77 @@ export default function App() {
       });
     };
 
+    const pushPendingLocalChangesToCloud = async (snap?: Awaited<ReturnType<typeof fetchCloudWorkspaceSnapshot>>) => {
+      if (!navigator.onLine || cancelled) return;
+      await flushPendingOrderDeletions(authUser.uid);
+      if (cancelled) return;
+
+      const snapshot = snap ?? (await fetchCloudWorkspaceSnapshot(authUser.uid));
+      if (cancelled) return;
+
+      const localShopTs = getLocalKeyTimestamp(STORAGE_KEYS.SHOP);
+      const cloudShopTs = snapshot.shopClientUpdatedAt
+        ? Date.parse(snapshot.shopClientUpdatedAt) || 0
+        : 0;
+      if (localShopTs > cloudShopTs) {
+        await pushShopProfileToCloud(authUser.uid, latestSnapshotRef.current.shop).catch(() => {});
+      }
+
+      const localOrders = latestSnapshotRef.current.orders;
+      const cloudById = new Map(snapshot.orders.map((o) => [o.id, o]));
+      for (const lo of localOrders.slice(0, 40)) {
+        const co = cloudById.get(lo.id);
+        const localTs = Date.parse(lo.updatedAt || '') || 0;
+        const cloudTs = co ? Date.parse(co.updatedAt || '') || 0 : -1;
+        if (!co || localTs > cloudTs) {
+          await pushOrderToCloud(authUser.uid, lo).catch(() => {});
+        }
+      }
+
+      const overrideIds = new Set(snapshot.catalogOverrides.map((c) => c.id).filter(Boolean));
+      const pendingCatalogIds = new Set(getPendingCatalogSyncIds());
+      for (const item of latestSnapshotRef.current.catalog) {
+        if (pendingCatalogIds.has(item.id) || (item.isCustom && !overrideIds.has(item.id))) {
+          try {
+            await pushCatalogItemToCloud(authUser.uid, item);
+            clearPendingCatalogSyncId(item.id);
+          } catch {
+            // Keep queued if transient error
+          }
+        }
+      }
+    };
+
     const bootstrapCloud = async () => {
+      if (!navigator.onLine) return;
       try {
         await ensureUserAccountDoc(authUser);
+        await flushPendingOrderDeletions(authUser.uid);
         const snap = await fetchCloudWorkspaceSnapshot(authUser.uid);
         if (cancelled) return;
 
-        if (snap.shopPatch && !userMutatedRef.current.shop) {
+        const localShopTs = getLocalKeyTimestamp(STORAGE_KEYS.SHOP);
+        const cloudShopTs = snap.shopClientUpdatedAt
+          ? Date.parse(snap.shopClientUpdatedAt) || 0
+          : 0;
+        if (
+          snap.shopPatch &&
+          !userMutatedRef.current.shop &&
+          (missingInLocalRef.current.shop || cloudShopTs >= localShopTs)
+        ) {
           commitShop((prev) => ({ ...prev, ...snap.shopPatch }));
+        } else if (localShopTs > cloudShopTs) {
+          void pushShopProfileToCloud(authUser.uid, latestSnapshotRef.current.shop).catch(() => {});
         }
 
+        const pendingCatalogSet = new Set(getPendingCatalogSyncIds());
         if (snap.catalogOverrides.length > 0 && !userMutatedRef.current.catalog) {
           const overrideMap = new Map(snap.catalogOverrides.map((c) => [c.id, c]));
           commitCatalog((prev) => {
             const seen = new Set<string>();
             const merged = prev.map((item) => {
               seen.add(item.id);
+              if (pendingCatalogSet.has(item.id)) return item;
               const ov = overrideMap.get(item.id);
               return ov ? { ...item, ...ov } : item;
             });
@@ -620,6 +724,14 @@ export default function App() {
                   lowStockThreshold: Number(ov.lowStockThreshold) || 5,
                   soldCount: Number(ov.soldCount) || 0,
                   isCustom: Boolean(ov.isCustom),
+                  masterSection: ov.masterSection,
+                  directRetail: ov.directRetail,
+                  directMinFloor: ov.directMinFloor,
+                  resellerBuy1_9: ov.resellerBuy1_9,
+                  resellerBuy10_50: ov.resellerBuy10_50,
+                  resellerBuy51Plus: ov.resellerBuy51Plus,
+                  resellerMinFloor: ov.resellerMinFloor,
+                  mandatoryMsrp: ov.mandatoryMsrp,
                 });
               }
             }
@@ -627,25 +739,19 @@ export default function App() {
           });
         }
 
-        // Bi-directional merge: keep newer local orders AND pull missing cloud orders
+        // Bi-directional merge: keep newer local orders AND pull missing non-deleted cloud orders
         const localOrders = latestSnapshotRef.current.orders;
-        const cloudById = new Map(snap.orders.map((o) => [o.id, o]));
         const merged = mergeOrdersByUpdatedAt(localOrders, snap.orders);
-        if (merged.length > 0) {
+        if (
+          JSON.stringify(merged.map((o) => [o.id, o.updatedAt])) !==
+          JSON.stringify(localOrders.map((o) => [o.id, o.updatedAt]))
+        ) {
           latestSnapshotRef.current.orders = merged;
           writeStorageJson(STORAGE_KEYS.ORDERS, merged, true);
           setOrders(merged);
         }
 
-        // Push local orders not yet on cloud (or newer locally)
-        for (const lo of localOrders.slice(0, 40)) {
-          const co = cloudById.get(lo.id);
-          const localTs = Date.parse(lo.updatedAt || '') || 0;
-          const cloudTs = co ? Date.parse(co.updatedAt || '') || 0 : -1;
-          if (!co || localTs > cloudTs) {
-            void pushOrderToCloud(authUser.uid, lo).catch(() => {});
-          }
-        }
+        await pushPendingLocalChangesToCloud(snap);
 
         unsubscribeOrders = subscribeCloudOrders(
           authUser.uid,
@@ -653,8 +759,10 @@ export default function App() {
             if (cancelled) return;
             const currentLocal = latestSnapshotRef.current.orders;
             const nextMerged = mergeOrdersByUpdatedAt(currentLocal, liveCloudOrders);
-            if (JSON.stringify(nextMerged.map((o) => [o.id, o.updatedAt])) !==
-                JSON.stringify(currentLocal.map((o) => [o.id, o.updatedAt]))) {
+            if (
+              JSON.stringify(nextMerged.map((o) => [o.id, o.updatedAt])) !==
+              JSON.stringify(currentLocal.map((o) => [o.id, o.updatedAt]))
+            ) {
               latestSnapshotRef.current.orders = nextMerged;
               writeStorageJson(STORAGE_KEYS.ORDERS, nextMerged, true);
               setOrders(nextMerged);
@@ -669,39 +777,92 @@ export default function App() {
       }
     };
 
+    const handleOnlineReconnect = () => {
+      if (!unsubscribeOrders) {
+        void bootstrapCloud();
+      } else {
+        void pushPendingLocalChangesToCloud();
+      }
+    };
+
+    window.addEventListener('online', handleOnlineReconnect);
     void bootstrapCloud();
     return () => {
       cancelled = true;
+      window.removeEventListener('online', handleOnlineReconnect);
       if (unsubscribeOrders) unsubscribeOrders();
     };
   }, [authReady, authUser]);
 
   const syncSingleOrderCloud = (order: SavedOrder) => {
-    if (authUser && authUser.emailVerified && navigator.onLine) {
-      void pushOrderToCloud(authUser.uid, order).catch(() => {});
+    const existingTimer = orderSyncTimersRef.current.get(order.id);
+    if (existingTimer) {
+      window.clearTimeout(existingTimer);
+      orderSyncTimersRef.current.delete(order.id);
+    }
+    const user = authUserRef.current;
+    if (user && user.emailVerified && navigator.onLine) {
+      void pushOrderToCloud(user.uid, order).catch(() => {});
     }
   };
 
+  const scheduleOrderCloudSync = (order: SavedOrder, delayMs = 1200) => {
+    const user = authUserRef.current;
+    if (!user || !user.emailVerified || !navigator.onLine) return;
+    const prevTimer = orderSyncTimersRef.current.get(order.id);
+    if (prevTimer) window.clearTimeout(prevTimer);
+    const timer = window.setTimeout(() => {
+      orderSyncTimersRef.current.delete(order.id);
+      const activeUser = authUserRef.current;
+      const latestOrder = latestSnapshotRef.current.orders.find((o) => o.id === order.id);
+      if (activeUser && activeUser.emailVerified && navigator.onLine && latestOrder) {
+        void pushOrderToCloud(activeUser.uid, latestOrder).catch(() => {});
+      }
+    }, delayMs);
+    orderSyncTimersRef.current.set(order.id, timer);
+  };
+
   const syncSingleCatalogItemCloud = (item: CatalogItem) => {
-    if (!authUser || !authUser.emailVerified || !navigator.onLine) return;
+    const user = authUserRef.current;
+    if (!user || !user.emailVerified || !navigator.onLine) {
+      queuePendingCatalogSyncId(item.id);
+      return;
+    }
     const prevTimer = catalogSyncTimersRef.current.get(item.id);
     if (prevTimer) window.clearTimeout(prevTimer);
     const timer = window.setTimeout(() => {
-      void pushCatalogItemToCloud(authUser.uid, item).catch(() => {});
+      catalogSyncTimersRef.current.delete(item.id);
+      const activeUser = authUserRef.current;
+      if (activeUser && activeUser.emailVerified && navigator.onLine) {
+        void pushCatalogItemToCloud(activeUser.uid, item)
+          .then(() => {
+            clearPendingCatalogSyncId(item.id);
+          })
+          .catch(() => {
+            queuePendingCatalogSyncId(item.id);
+          });
+      } else {
+        queuePendingCatalogSyncId(item.id);
+      }
     }, 1000);
     catalogSyncTimersRef.current.set(item.id, timer);
   };
 
   const handleUpdateShopWithCloud = (nextShop: ShopProfile) => {
     commitShop(nextShop);
-    if (!authUser || !authUser.emailVerified || !navigator.onLine) return;
+    const user = authUserRef.current;
+    if (!user || !user.emailVerified || !navigator.onLine) return;
     if (shopSyncTimerRef.current) window.clearTimeout(shopSyncTimerRef.current);
     shopSyncTimerRef.current = window.setTimeout(() => {
-      void pushShopProfileToCloud(authUser.uid, nextShop).catch(() => {});
+      const activeUser = authUserRef.current;
+      if (activeUser && activeUser.emailVerified && navigator.onLine) {
+        void pushShopProfileToCloud(activeUser.uid, nextShop).catch(() => {});
+      }
     }, 1500);
   };
 
   const refreshDriveFilesList = async (tokenOverride?: string | null) => {
+    if (!navigator.onLine) return;
     const token = tokenOverride ?? (await getAccessToken());
     if (!token) return;
     setDriveBusy(true);
@@ -716,6 +877,10 @@ export default function App() {
   };
 
   const handleGoogleSignIn = async (forceConsent = false) => {
+    if (!navigator.onLine) {
+      showToast('You are currently offline. Connect to the internet to sign in with Google.');
+      return;
+    }
     setAuthLoading(true);
     try {
       const { user, accessToken } = await googleSignIn(forceConsent);
@@ -739,6 +904,10 @@ export default function App() {
   };
 
   const handleSyncAllToFirestore = async () => {
+    if (!navigator.onLine) {
+      showToast('You are offline. All edits are saved locally and will sync when back online.');
+      return;
+    }
     if (!authUser) {
       await handleGoogleSignIn(false);
       return;
@@ -749,10 +918,29 @@ export default function App() {
     }
     try {
       await ensureUserAccountDoc(authUser);
+      for (const delId of getPendingDeletedOrderIds()) {
+        await deleteOrderFromCloud(authUser.uid, delId);
+        clearPendingDeletedOrderId(delId);
+      }
       await pushShopProfileToCloud(authUser.uid, latestSnapshotRef.current.shop);
       const allOrders = latestSnapshotRef.current.orders;
       await Promise.all(allOrders.map((o) => pushOrderToCloud(authUser.uid, o)));
-      showToast(`Synced ${allOrders.length} order(s) & studio settings to Firestore.`);
+      const defaultsMap = new Map(INITIAL_PRODUCTS.map((p) => [p.id, p]));
+      const pendingCatalogSet = new Set(getPendingCatalogSyncIds());
+      const modifiedCatalog = latestSnapshotRef.current.catalog.filter((item) => {
+        if (pendingCatalogSet.has(item.id)) return true;
+        const def = defaultsMap.get(item.id);
+        return !def || JSON.stringify(item) !== JSON.stringify(def);
+      });
+      await Promise.all(
+        modifiedCatalog.map(async (item) => {
+          await pushCatalogItemToCloud(authUser.uid, item);
+          clearPendingCatalogSyncId(item.id);
+        })
+      );
+      showToast(
+        `Synced ${allOrders.length} order(s), ${modifiedCatalog.length} catalog item(s) & studio settings to Firestore.`
+      );
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Cloud sync failed.');
     }
@@ -944,7 +1132,7 @@ export default function App() {
     const syncedCatalog = applyStockDeltas(prevDeducted, nextDeducted, nextCatalog);
     const nextTotals = calculateQuoteTotals(syncedCatalog, nextQuantities, pricing);
 
-    commitOrders((prev) =>
+    const updatedOrders = commitOrders((prev) =>
       prev.map((o) =>
         o.id === existing.id
           ? {
@@ -960,6 +1148,8 @@ export default function App() {
           : o
       )
     );
+    const linked = updatedOrders.find((o) => o.id === existing.id);
+    if (linked) scheduleOrderCloudSync(linked);
   };
 
   const handleChangeQty = (itemId: string, qty: number) => {
@@ -998,12 +1188,13 @@ export default function App() {
         )
       );
       const linked = updatedOrders.find((o) => o.id === editingOrderId);
-      if (linked) syncSingleOrderCloud(linked);
+      if (linked) scheduleOrderCloudSync(linked);
     }
   };
 
   const handleAddCustomItem = (item: CatalogItem, initialQty: number) => {
     const nextCatalog = commitCatalog((prev) => [item, ...prev]);
+    syncSingleCatalogItemCloud(item);
     const nextQuantities = { ...quantities, [item.id]: initialQty };
     setQuantities(nextQuantities);
     syncLinkedOrderWithItems(nextCatalog, nextQuantities);
@@ -1011,7 +1202,17 @@ export default function App() {
   };
 
   const handleDeleteCustomItem = (itemId: string) => {
+    const pendingTimer = catalogSyncTimersRef.current.get(itemId);
+    if (pendingTimer) {
+      window.clearTimeout(pendingTimer);
+      catalogSyncTimersRef.current.delete(itemId);
+    }
+    clearPendingCatalogSyncId(itemId);
     const nextCatalog = commitCatalog((prev) => prev.filter((item) => item.id !== itemId));
+    const user = authUserRef.current;
+    if (user && user.emailVerified && navigator.onLine) {
+      void deleteCatalogItemFromCloud(user.uid, itemId).catch(() => {});
+    }
     const nextQuantities = { ...quantities };
     delete nextQuantities[itemId];
     setQuantities(nextQuantities);
@@ -1085,18 +1286,25 @@ export default function App() {
     const sourceCatalog = baseCatalog ?? latestSnapshotRef.current.catalog;
     if (allIds.size === 0) return sourceCatalog;
 
-    return commitCatalog(
+    const changedItems: CatalogItem[] = [];
+    const nextCatalog = commitCatalog(
       sourceCatalog.map((item) => {
         if (!allIds.has(item.id)) return item;
         const delta = (nextDeducted[item.id] || 0) - (prevDeducted[item.id] || 0);
         if (delta === 0) return item;
-        return {
+        const updated = {
           ...item,
           stockQty: Math.max(0, item.stockQty - delta),
           soldCount: Math.max(0, (item.soldCount || 0) + delta),
         };
+        changedItems.push(updated);
+        return updated;
       })
     );
+    for (const item of changedItems) {
+      syncSingleCatalogItemCloud(item);
+    }
+    return nextCatalog;
   };
 
   const handleSaveOrder = () => {
@@ -1404,8 +1612,14 @@ export default function App() {
         let nextStatus: OrderStatus = o.status;
         if (paidAmount >= o.totals.grandTotal && o.totals.grandTotal > 0) {
           nextStatus = 'Fully Paid — Completed';
+        } else if (o.status === 'Fully Paid — Completed') {
+          nextStatus =
+            paidAmount >= o.totals.requiredDownpayment && paidAmount > 0
+              ? '50% DP Paid — In Production'
+              : 'Quoted (Pending DP)';
         } else if (
           paidAmount >= o.totals.requiredDownpayment &&
+          paidAmount > 0 &&
           o.status === 'Quoted (Pending DP)'
         ) {
           nextStatus = '50% DP Paid — In Production';
@@ -1443,11 +1657,14 @@ export default function App() {
       ? latestSnapshotRef.current.catalog.find((c) => c.id === input.catalogItemId)
       : null;
 
+    const hasExplicitPrice = Number.isFinite(input.unitPrice) && input.unitPrice >= 0;
+    const hasExplicitCost = Number.isFinite(input.unitCost) && input.unitCost >= 0;
+
     const lineItem: CatalogItem = existingCatalogItem
       ? {
           ...existingCatalogItem,
-          manualPrice:
-            input.unitPrice > 0 ? Number(input.unitPrice) : existingCatalogItem.manualPrice,
+          cost: hasExplicitCost ? Number(input.unitCost) : existingCatalogItem.cost,
+          manualPrice: hasExplicitPrice ? Number(input.unitPrice) : existingCatalogItem.manualPrice,
         }
       : {
           id: `tracker-custom-${Date.now()}`,
@@ -1535,7 +1752,8 @@ export default function App() {
     let nextStatus = patch.status;
 
     if (
-      nextStatus === 'Fully Paid — Completed' &&
+      target.status !== 'Fully Paid — Completed' &&
+      patch.status === 'Fully Paid — Completed' &&
       target.totals.grandTotal > 0 &&
       nextTotal < target.totals.grandTotal
     ) {
@@ -1543,6 +1761,15 @@ export default function App() {
       nextTotal = Number((nextDp + nextDelivery).toFixed(2));
     } else if (nextTotal >= target.totals.grandTotal && target.totals.grandTotal > 0) {
       nextStatus = 'Fully Paid — Completed';
+    } else if (
+      nextStatus === 'Fully Paid — Completed' &&
+      nextTotal < target.totals.grandTotal &&
+      target.totals.grandTotal > 0
+    ) {
+      nextStatus =
+        nextDp >= target.totals.requiredDownpayment && nextDp > 0
+          ? '50% DP Paid — In Production'
+          : 'Quoted (Pending DP)';
     } else if (
       nextDp >= target.totals.requiredDownpayment &&
       nextDp > 0 &&
@@ -1607,6 +1834,11 @@ export default function App() {
     if (patch.orderStatus === undefined) {
       if (nextTotal >= totals.grandTotal && totals.grandTotal > 0) {
         nextStatus = 'Fully Paid — Completed';
+      } else if (orderStatus === 'Fully Paid — Completed' && totals.grandTotal > 0) {
+        nextStatus =
+          nextDp >= totals.requiredDownpayment && nextDp > 0
+            ? '50% DP Paid — In Production'
+            : 'Quoted (Pending DP)';
       } else if (
         nextDp >= totals.requiredDownpayment &&
         nextDp > 0 &&
@@ -1615,6 +1847,7 @@ export default function App() {
         nextStatus = '50% DP Paid — In Production';
       }
     } else if (
+      orderStatus !== 'Fully Paid — Completed' &&
       patch.orderStatus === 'Fully Paid — Completed' &&
       patch.deliveryPaidAmount === undefined &&
       nextTotal < totals.grandTotal &&
@@ -1628,7 +1861,7 @@ export default function App() {
 
       if (editingOrderId) {
         const settledTotal = Number((nextDp + settledDelivery).toFixed(2));
-        commitOrders((prev) =>
+        const updatedList = commitOrders((prev) =>
           prev.map((o) =>
             o.id === editingOrderId
               ? {
@@ -1643,6 +1876,8 @@ export default function App() {
               : o
           )
         );
+        const linked = updatedList.find((o) => o.id === editingOrderId);
+        if (linked) scheduleOrderCloudSync(linked);
       }
       return;
     }
@@ -1653,7 +1888,7 @@ export default function App() {
     if (patch.documentType) setDocumentType(patch.documentType);
 
     if (editingOrderId) {
-      commitOrders((prev) =>
+      const updatedList = commitOrders((prev) =>
         prev.map((o) =>
           o.id === editingOrderId
             ? {
@@ -1668,13 +1903,15 @@ export default function App() {
             : o
         )
       );
+      const linked = updatedList.find((o) => o.id === editingOrderId);
+      if (linked) scheduleOrderCloudSync(linked);
     }
   };
 
   const handleChangeCustomer = (next: CustomerDetails) => {
     setCustomer(next);
     if (editingOrderId) {
-      commitOrders((prev) =>
+      const updatedList = commitOrders((prev) =>
         prev.map((o) =>
           o.id === editingOrderId
             ? {
@@ -1685,32 +1922,38 @@ export default function App() {
             : o
         )
       );
+      const linked = updatedList.find((o) => o.id === editingOrderId);
+      if (linked) scheduleOrderCloudSync(linked);
     }
   };
 
   const handleChangeInvoiceNumber = (val: string) => {
     setInvoiceNumber(val);
     if (editingOrderId) {
-      commitOrders((prev) =>
+      const updatedList = commitOrders((prev) =>
         prev.map((o) =>
           o.id === editingOrderId
             ? { ...o, invoiceNumber: val, updatedAt: new Date().toISOString() }
             : o
         )
       );
+      const linked = updatedList.find((o) => o.id === editingOrderId);
+      if (linked) scheduleOrderCloudSync(linked);
     }
   };
 
   const handleChangeDocumentType = (val: 'Quotation' | 'Sales Invoice') => {
     setDocumentType(val);
     if (editingOrderId) {
-      commitOrders((prev) =>
+      const updatedList = commitOrders((prev) =>
         prev.map((o) =>
           o.id === editingOrderId
             ? { ...o, documentType: val, updatedAt: new Date().toISOString() }
             : o
         )
       );
+      const linked = updatedList.find((o) => o.id === editingOrderId);
+      if (linked) scheduleOrderCloudSync(linked);
     }
   };
 
@@ -1718,7 +1961,7 @@ export default function App() {
     setPricing(next);
     if (editingOrderId) {
       const nextTotals = calculateQuoteTotals(latestSnapshotRef.current.catalog, quantities, next);
-      commitOrders((prev) =>
+      const updatedList = commitOrders((prev) =>
         prev.map((o) =>
           o.id === editingOrderId
             ? {
@@ -1730,18 +1973,31 @@ export default function App() {
             : o
         )
       );
+      const linked = updatedList.find((o) => o.id === editingOrderId);
+      if (linked) scheduleOrderCloudSync(linked);
     }
   };
 
   const handleDeleteOrder = (orderId: string) => {
+    const pendingTimer = orderSyncTimersRef.current.get(orderId);
+    if (pendingTimer) {
+      window.clearTimeout(pendingTimer);
+      orderSyncTimersRef.current.delete(orderId);
+    }
     const target = latestSnapshotRef.current.orders.find((o) => o.id === orderId);
     if (target && target.status !== 'Cancelled') {
       const prevDeducted = target.stockDeducted ?? target.quantities ?? {};
       applyStockDeltas(prevDeducted, {});
     }
     commitOrders((prev) => prev.filter((o) => o.id !== orderId));
-    if (authUser && authUser.emailVerified && navigator.onLine) {
-      void deleteOrderFromCloud(authUser.uid, orderId).catch(() => {});
+    queuePendingDeletedOrderId(orderId);
+    const user = authUserRef.current;
+    if (user && user.emailVerified && navigator.onLine) {
+      void deleteOrderFromCloud(user.uid, orderId)
+        .then(() => {
+          clearPendingDeletedOrderId(orderId);
+        })
+        .catch(() => {});
     }
     if (editingOrderId === orderId) {
       setEditingOrderId(null);
@@ -1787,27 +2043,38 @@ export default function App() {
       showToast('No valid orders found in imported file.');
       return;
     }
-    let addedCount = 0;
+    let freshOrders: SavedOrder[] = [];
     commitOrders((prev) => {
       const existingIds = new Set(prev.map((o) => o.id));
-      const fresh = valid.filter((v) => !existingIds.has(v.id));
-      addedCount = fresh.length;
-      return [...fresh, ...prev];
+      freshOrders = valid.filter((v) => !existingIds.has(v.id));
+      return [...freshOrders, ...prev];
     });
+    for (const o of freshOrders) {
+      clearPendingDeletedOrderId(o.id);
+      syncSingleOrderCloud(o);
+    }
     showToast(
-      addedCount > 0
-        ? `Imported and saved ${addedCount} orders.`
+      freshOrders.length > 0
+        ? `Imported and saved ${freshOrders.length} orders.`
         : 'All orders in file are already in your tracker.'
     );
   };
 
   const handleResetCatalogDefaults = () => {
-    commitCatalog(INITIAL_PRODUCTS);
+    const prevMap = new Map(latestSnapshotRef.current.catalog.map((i) => [i.id, i]));
+    const next = commitCatalog(INITIAL_PRODUCTS);
+    for (const item of next) {
+      const prev = prevMap.get(item.id);
+      if (!prev || JSON.stringify(prev) !== JSON.stringify(item)) {
+        syncSingleCatalogItemCloud(item);
+      }
+    }
     showToast('Blank costs restored to default prices.');
   };
 
   const handleSyncAllMasterRates = () => {
-    commitCatalog((prev) => {
+    const prevMap = new Map(latestSnapshotRef.current.catalog.map((i) => [i.id, i]));
+    const next = commitCatalog((prev) => {
       const seen = new Set<string>();
       const updated = prev.map((item) => {
         seen.add(item.id);
@@ -1834,6 +2101,12 @@ export default function App() {
       );
       return [...updated, ...missing];
     });
+    for (const item of next) {
+      const prev = prevMap.get(item.id);
+      if (!prev || JSON.stringify(prev) !== JSON.stringify(item)) {
+        syncSingleCatalogItemCloud(item);
+      }
+    }
     showToast('Synced all 46 items to Master Costing & Pricing v13 rates (stock kept intact).');
   };
 
@@ -1848,10 +2121,17 @@ export default function App() {
 
   const handleRestoreFullBackup = (payload: WorkspaceBackupPayload) => {
     if (payload.shop) {
-      commitShop({ ...DEFAULT_SHOP_PROFILE, ...payload.shop });
+      handleUpdateShopWithCloud({ ...DEFAULT_SHOP_PROFILE, ...payload.shop });
     }
     if (Array.isArray(payload.catalog) && payload.catalog.length > 0) {
-      commitCatalog(normalizeCatalogItems(payload.catalog));
+      const restoredCatalog = commitCatalog(normalizeCatalogItems(payload.catalog));
+      const defaultsMap = new Map(INITIAL_PRODUCTS.map((p) => [p.id, p]));
+      for (const item of restoredCatalog) {
+        const def = defaultsMap.get(item.id);
+        if (!def || JSON.stringify(def) !== JSON.stringify(item)) {
+          syncSingleCatalogItemCloud(item);
+        }
+      }
     }
     if (Array.isArray(payload.orders)) {
       const validOrders = payload.orders.filter(
@@ -1862,6 +2142,10 @@ export default function App() {
           item.totals
       );
       commitOrders(validOrders);
+      for (const o of validOrders) {
+        clearPendingDeletedOrderId(o.id);
+        syncSingleOrderCloud(o);
+      }
     }
     if (payload.session) {
       const s = payload.session;
@@ -1882,9 +2166,8 @@ export default function App() {
   };
 
   const hasActiveQuote = totals.lines.length > 0 || totals.layoutFee > 0;
-  const hasUnsavedCustomerOrQuote =
-    !editingOrderId &&
-    (hasActiveQuote || customer.name.trim() !== '' || customer.contact.trim() !== '');
+  const hasAnyClientInfo = customer.name.trim() !== '' || customer.contact.trim() !== '';
+  const hasUnsavedCustomerOrQuote = !editingOrderId && (hasActiveQuote || hasAnyClientInfo);
   const activeEditingOrder = editingOrderId
     ? orders.find((o) => o.id === editingOrderId)
     : null;
@@ -1898,7 +2181,7 @@ export default function App() {
         onPrimarySave={handleSaveOrder}
         orderCount={orders.length}
         activeItemCount={
-          hasActiveQuote || customer.name.trim() !== '' ? Math.max(1, totals.itemCount) : 0
+          hasActiveQuote || hasAnyClientInfo ? Math.max(1, totals.itemCount) : 0
         }
         logoUrl={shop.customLogoDataUrl}
         authUser={authUser}
@@ -1950,7 +2233,7 @@ export default function App() {
               invoiceNumber={invoiceNumber}
               editingOrderId={editingOrderId}
               copied={copied}
-              hasItems={hasActiveQuote || customer.name.trim() !== ''}
+              hasItems={hasActiveQuote || hasAnyClientInfo}
               onCopyQuote={handleCopyQuote}
               onOpenInvoice={() => setActiveTab('invoice')}
               onSaveOrder={handleSaveOrder}

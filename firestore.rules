@@ -157,7 +157,9 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'ownerId', 'id', 'name', 'category', 'unitLabel', 'cost', 'blankCost',
           'defaultQty', 'manualPrice', 'stockQty', 'lowStockThreshold', 'soldCount',
-          'isCustom', 'createdAt', 'updatedAt'
+          'isCustom', 'masterSection', 'directRetail', 'directMinFloor',
+          'resellerBuy1_9', 'resellerBuy10_50', 'resellerBuy51Plus',
+          'resellerMinFloor', 'mandatoryMsrp', 'createdAt', 'updatedAt'
         ])
         && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
         && data.id is string && data.id == itemId && isValidId(data.id)
@@ -172,6 +174,14 @@ service cloud.firestore {
         && data.lowStockThreshold is number && data.lowStockThreshold >= 0
         && data.soldCount is number && data.soldCount >= 0
         && (!('isCustom' in data) || data.isCustom is bool)
+        && (!('masterSection' in data) || data.masterSection == null || (data.masterSection is string && data.masterSection.size() <= 64))
+        && (!('directRetail' in data) || data.directRetail == null || (data.directRetail is number && data.directRetail >= 0))
+        && (!('directMinFloor' in data) || data.directMinFloor == null || (data.directMinFloor is number && data.directMinFloor >= 0))
+        && (!('resellerBuy1_9' in data) || data.resellerBuy1_9 == null || (data.resellerBuy1_9 is number && data.resellerBuy1_9 >= 0))
+        && (!('resellerBuy10_50' in data) || data.resellerBuy10_50 == null || (data.resellerBuy10_50 is number && data.resellerBuy10_50 >= 0))
+        && (!('resellerBuy51Plus' in data) || data.resellerBuy51Plus == null || (data.resellerBuy51Plus is number && data.resellerBuy51Plus >= 0))
+        && (!('resellerMinFloor' in data) || data.resellerMinFloor == null || (data.resellerMinFloor is number && data.resellerMinFloor >= 0))
+        && (!('mandatoryMsrp' in data) || data.mandatoryMsrp == null || (data.mandatoryMsrp is number && data.mandatoryMsrp >= 0))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -289,7 +299,10 @@ service cloud.firestore {
           && incoming().updatedAt == request.time
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'name', 'category', 'unitLabel', 'cost', 'blankCost', 'defaultQty',
-            'manualPrice', 'stockQty', 'lowStockThreshold', 'soldCount', 'isCustom', 'updatedAt'
+            'manualPrice', 'stockQty', 'lowStockThreshold', 'soldCount', 'isCustom',
+            'masterSection', 'directRetail', 'directMinFloor', 'resellerBuy1_9',
+            'resellerBuy10_50', 'resellerBuy51Plus', 'resellerMinFloor', 'mandatoryMsrp',
+            'updatedAt'
           ])
           && parentUserExists(userId);
         allow delete: if isValidId(userId) && isValidId(itemId) && isOwnerVerified(userId);
