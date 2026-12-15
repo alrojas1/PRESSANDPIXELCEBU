@@ -11,6 +11,7 @@ import {
 } from '../types/printshop';
 import { formatPHP, getEffectiveUnitPrice, getItemFloorStatus } from '../utils/formatters';
 import { usePersistedSectionState } from '../utils/storage';
+import { NumericCostInput } from './NumericCostInput';
 
 interface QuoteCalculatorViewProps {
   shop: ShopProfile;
@@ -311,7 +312,7 @@ export const QuoteCalculatorView: React.FC<QuoteCalculatorViewProps> = ({
             <span className="text-xs text-slate-500 tabular-nums">
               {(pricing.customerType ?? 'direct') === 'reseller'
                 ? 'Reseller Tiers active: uses Master Sheet 1–9, 10–50, and 51+ partner rates'
-                : `Direct Client rates active · ${pricing.bulkDiscount10 ?? 15}% off at 10–49 pcs · ${pricing.bulkDiscount50 ?? 30}% off at 50+ pcs`}
+                : `Direct Client rates active · ${pricing.bulkDiscount10 ?? 5}% off at 11–49 pcs · ${pricing.bulkDiscount50 ?? 10}% off at 50+ pcs (floor-protected)`}
             </span>
           </div>
 
@@ -379,23 +380,23 @@ export const QuoteCalculatorView: React.FC<QuoteCalculatorViewProps> = ({
             </div>
           </div>
 
-          {/* Bulk Discount Tiers (10-49 pcs & 50+ pcs) */}
+          {/* Bulk Discount Tiers (11-49 pcs & 50+ pcs) */}
           <div className="flex flex-col justify-between rounded-lg border border-slate-200 bg-slate-50/70 p-3.5">
             <div className="mb-2 flex items-center justify-between text-xs font-semibold text-slate-700">
               <span>Bulk Discounts Off Retail</span>
               <span className="font-mono text-blue-700 tabular-nums">
-                -{pricing.bulkDiscount10 ?? 15}% / -{pricing.bulkDiscount50 ?? 30}%
+                -{pricing.bulkDiscount10 ?? 5}% / -{pricing.bulkDiscount50 ?? 10}%
               </span>
             </div>
             <div className="grid grid-cols-2 gap-2">
               <label className="flex flex-col gap-1">
-                <span className="text-[11px] font-medium text-slate-500">10–49 pcs (%)</span>
+                <span className="text-[11px] font-medium text-slate-500">11–49 pcs (%)</span>
                 <input
                   type="number"
                   min={0}
                   max={90}
                   step="1"
-                  value={pricing.bulkDiscount10 ?? 15}
+                  value={pricing.bulkDiscount10 ?? 5}
                   onChange={(e) =>
                     onChangePricing({
                       ...pricing,
@@ -413,7 +414,7 @@ export const QuoteCalculatorView: React.FC<QuoteCalculatorViewProps> = ({
                   min={0}
                   max={90}
                   step="1"
-                  value={pricing.bulkDiscount50 ?? 30}
+                  value={pricing.bulkDiscount50 ?? 10}
                   onChange={(e) =>
                     onChangePricing({
                       ...pricing,
@@ -982,16 +983,12 @@ export const QuoteCalculatorView: React.FC<QuoteCalculatorViewProps> = ({
 
                       <td className="px-2 py-2.5 text-right">
                         <div className="flex flex-col items-end">
-                          <input
-                            type="number"
-                            min={0}
-                            step="any"
-                            aria-label={`${item.name} unit cost`}
+                          <NumericCostInput
                             value={item.cost}
-                            onChange={(e) =>
-                              onUpdateCatalogItem(item.id, {
-                                cost: Math.max(0, Number(e.target.value) || 0),
-                              })
+                            allowZero={Boolean(item.isCustom)}
+                            ariaLabel={`${item.name} unit cost`}
+                            onCommit={(nextCost) =>
+                              onUpdateCatalogItem(item.id, { cost: nextCost })
                             }
                             className="w-24 rounded border border-slate-200 bg-white px-2 py-1 text-right font-mono text-xs font-semibold text-slate-700 tabular-nums focus:border-blue-600 focus:outline-none"
                           />
@@ -1034,15 +1031,11 @@ export const QuoteCalculatorView: React.FC<QuoteCalculatorViewProps> = ({
                                     : 'border-slate-200 text-slate-900'
                                 }`}
                               />
-                              {floorCheck.isBelowFloor && floorCheck.minFloor !== null ? (
+                              {floorCheck.isBelowFloor && floorCheck.minFloor !== null && (
                                 <span className="mt-0.5 text-[10px] font-semibold text-amber-700 tabular-nums">
                                   Below floor {formatPHP(floorCheck.minFloor)}
                                 </span>
-                              ) : floorCheck.msrp !== null ? (
-                                <span className="mt-0.5 text-[10px] text-emerald-700 tabular-nums">
-                                  MSRP {formatPHP(floorCheck.msrp)}
-                                </span>
-                              ) : null}
+                              )}
                             </div>
                           );
                         })()}

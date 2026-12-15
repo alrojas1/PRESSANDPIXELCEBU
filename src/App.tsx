@@ -104,64 +104,193 @@ function createBlankCustomer(): CustomerDetails {
 
 const VALID_TABS: ActiveTab[] = ['calculator', 'invoice', 'orders', 'inventory', 'master', 'settings'];
 const PENDING_CATALOG_SYNC_KEY = 'ppc_sub_pending_catalog_v2';
+const PENDING_CATALOG_DELETES_KEY = 'ppc_sub_pending_catalog_deletes_v2';
+const PENDING_ORDER_SYNC_KEY = 'ppc_sub_pending_orders_v2';
+const PENDING_SHOP_SYNC_KEY = 'ppc_sub_pending_shop_v2';
 
-function getPendingCatalogSyncIds(): string[] {
-  const raw = readStorageJson<string[]>(PENDING_CATALOG_SYNC_KEY);
+function getPendingIdList(storageKey: string): string[] {
+  const raw = readStorageJson<string[]>(storageKey);
   return Array.isArray(raw) ? raw.filter((id) => typeof id === 'string' && id.length > 0) : [];
 }
 
+function queuePendingId(storageKey: string, id: string): void {
+  const current = getPendingIdList(storageKey);
+  if (current.includes(id)) return;
+  writeStorageJson(storageKey, [...current, id].slice(-300), true);
+}
+
+function clearPendingId(storageKey: string, id: string): void {
+  const current = getPendingIdList(storageKey);
+  if (!current.includes(id)) return;
+  writeStorageJson(
+    storageKey,
+    current.filter((entry) => entry !== id),
+    true
+  );
+}
+
+function getPendingCatalogSyncIds(): string[] {
+  return getPendingIdList(PENDING_CATALOG_SYNC_KEY);
+}
+
 function queuePendingCatalogSyncId(itemId: string): void {
-  const current = getPendingCatalogSyncIds();
-  if (current.includes(itemId)) return;
-  writeStorageJson(PENDING_CATALOG_SYNC_KEY, [...current, itemId].slice(-200), true);
+  queuePendingId(PENDING_CATALOG_SYNC_KEY, itemId);
 }
 
 function clearPendingCatalogSyncId(itemId: string): void {
-  const current = getPendingCatalogSyncIds();
-  if (!current.includes(itemId)) return;
-  writeStorageJson(
-    PENDING_CATALOG_SYNC_KEY,
-    current.filter((id) => id !== itemId),
-    true
-  );
+  clearPendingId(PENDING_CATALOG_SYNC_KEY, itemId);
+}
+
+function getPendingDeletedCatalogIds(): string[] {
+  return getPendingIdList(PENDING_CATALOG_DELETES_KEY);
+}
+
+function queuePendingDeletedCatalogId(itemId: string): void {
+  queuePendingId(PENDING_CATALOG_DELETES_KEY, itemId);
+}
+
+function clearPendingDeletedCatalogId(itemId: string): void {
+  clearPendingId(PENDING_CATALOG_DELETES_KEY, itemId);
+}
+
+function getPendingOrderSyncIds(): string[] {
+  return getPendingIdList(PENDING_ORDER_SYNC_KEY);
+}
+
+function queuePendingOrderSyncId(orderId: string): void {
+  queuePendingId(PENDING_ORDER_SYNC_KEY, orderId);
+}
+
+function clearPendingOrderSyncId(orderId: string): void {
+  clearPendingId(PENDING_ORDER_SYNC_KEY, orderId);
+}
+
+function getPendingShopSync(): boolean {
+  return readStorageJson<boolean>(PENDING_SHOP_SYNC_KEY) === true;
+}
+
+function setPendingShopSync(pending: boolean): void {
+  writeStorageJson(PENDING_SHOP_SYNC_KEY, pending, true);
+}
+
+const LEGACY_FLOOR_FIX_FLAG = 'ppc_migrated_v14_floor_guard';
+const LEGACY_BULK50_FLAG = 'ppc_migrated_v14_bulk50';
+const LEGACY_SINGLE_DIRECT_FLAG = 'ppc_migrated_v16_single_direct_price';
+const LEGACY_BULK_5_10_FLAG = 'ppc_migrated_v17_bulk_5_10';
+const LEGACY_GAMING_PAD_280_FLAG = 'ppc_migrated_v18_gaming_pad_280';
+const LEGACY_RESTORE_ZERO_COSTS_FLAG = 'ppc_migrated_v19_restore_zero_costs';
+const LEGACY_BULK_11_FLAG = 'ppc_migrated_v20_bulk_11';
+
+function normalizePricingDefaults(raw?: Partial<PricingSettings> | null): PricingSettings {
+  const merged: PricingSettings = raw
+    ? { ...createDefaultPricing(), ...raw }
+    : createDefaultPricing();
+  try {
+    if (typeof window !== 'undefined' && !window.localStorage.getItem(LEGACY_BULK50_FLAG)) {
+      if (merged.bulkDiscount50 === 30) {
+        merged.bulkDiscount50 = 20;
+      }
+      window.localStorage.setItem(LEGACY_BULK50_FLAG, 'true');
+    }
+    if (typeof window !== 'undefined' && !window.localStorage.getItem(LEGACY_SINGLE_DIRECT_FLAG)) {
+      merged.useMsrpRetail = false;
+      window.localStorage.setItem(LEGACY_SINGLE_DIRECT_FLAG, 'true');
+    }
+    if (typeof window !== 'undefined' && !window.localStorage.getItem(LEGACY_BULK_5_10_FLAG)) {
+      if (merged.bulkDiscount10 === 15) merged.bulkDiscount10 = 5;
+      if (merged.bulkDiscount50 === 20 || merged.bulkDiscount50 === 30) merged.bulkDiscount50 = 10;
+      window.localStorage.setItem(LEGACY_BULK_5_10_FLAG, 'true');
+    }
+    if (typeof window !== 'undefined' && !window.localStorage.getItem(LEGACY_BULK_11_FLAG)) {
+      if (merged.bulkThreshold === 10 || merged.bulkThreshold === 20) {
+        merged.bulkThreshold = 11;
+      }
+      window.localStorage.setItem(LEGACY_BULK_11_FLAG, 'true');
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  return merged;
 }
 
 function normalizeCatalogItems(rawList: CatalogItem[]): CatalogItem[] {
   const defaultsMap = new Map(INITIAL_PRODUCTS.map((p) => [p.id, p]));
   const seenIds = new Set<string>();
+  let needsFloorGuardMigration = false;
+  let needsGamingPad280Migration = false;
+  try {
+    needsFloorGuardMigration =
+      typeof window !== 'undefined' && !window.localStorage.getItem(LEGACY_FLOOR_FIX_FLAG);
+    needsGamingPad280Migration =
+      typeof window !== 'undefined' && !window.localStorage.getItem(LEGACY_GAMING_PAD_280_FLAG);
+  } catch {
+    needsFloorGuardMigration = false;
+    needsGamingPad280Migration = false;
+  }
 
   const normalized = rawList.map((item) => {
     seenIds.add(item.id);
     const fallback = defaultsMap.get(item.id);
     const master = MASTER_ENTRY_MAP.get(item.id);
+
+    const isLegacyBrokenFloorDefault =
+      needsFloorGuardMigration &&
+      master &&
+      ((item.id === 'rock-photo-large' && item.directRetail === 320 && item.directMinFloor === 333) ||
+        (item.id === 'metal-sheet-frame-l34' && item.directRetail === 240 && item.directMinFloor === 252));
+
+    const isLegacyGamingPadDefault =
+      needsGamingPad280Migration &&
+      master &&
+      item.id === 'mousepad-gaming-3mm' &&
+      item.directRetail === 210;
+
+    const isZeroMasterCost =
+      Boolean(master && master.totalUnitCost > 0) &&
+      (typeof item.cost !== 'number' || !Number.isFinite(item.cost) || item.cost <= 0);
+
+    if (isLegacyBrokenFloorDefault || isLegacyGamingPadDefault || isZeroMasterCost) {
+      queuePendingCatalogSyncId(item.id);
+    }
+
     return {
       ...item,
-      priceTiers: fallback?.priceTiers ?? item.priceTiers,
+      priceTiers: master ? undefined : fallback?.priceTiers ?? item.priceTiers,
       masterSection: item.masterSection ?? master?.masterSection ?? fallback?.masterSection,
+      cost: isZeroMasterCost && master
+        ? master.totalUnitCost
+        : typeof item.cost === 'number' && Number.isFinite(item.cost)
+        ? item.cost
+        : master?.totalUnitCost ?? fallback?.cost ?? 0,
       blankCost:
-        typeof item.blankCost === 'number'
+        typeof item.blankCost === 'number' && item.blankCost > 0
           ? item.blankCost
           : master?.blankCost ?? fallback?.blankCost,
       directRetail:
-        typeof item.directRetail === 'number'
+        isLegacyBrokenFloorDefault || isLegacyGamingPadDefault
+          ? master.directRetail
+          : typeof item.directRetail === 'number'
           ? item.directRetail
           : master?.directRetail ?? fallback?.directRetail,
       directMinFloor:
         typeof item.directMinFloor === 'number'
           ? item.directMinFloor
           : master?.directMinFloor ?? fallback?.directMinFloor,
-      resellerBuy1_9:
-        typeof item.resellerBuy1_9 === 'number'
-          ? item.resellerBuy1_9
-          : master?.resellerBuy1_9 ?? fallback?.resellerBuy1_9,
-      resellerBuy10_50:
-        typeof item.resellerBuy10_50 === 'number'
-          ? item.resellerBuy10_50
-          : master?.resellerBuy10_50 ?? fallback?.resellerBuy10_50,
-      resellerBuy51Plus:
-        typeof item.resellerBuy51Plus === 'number'
-          ? item.resellerBuy51Plus
-          : master?.resellerBuy51Plus ?? fallback?.resellerBuy51Plus,
+      resellerBuy1_9: isLegacyBrokenFloorDefault
+        ? master.resellerBuy1_9
+        : typeof item.resellerBuy1_9 === 'number'
+        ? item.resellerBuy1_9
+        : master?.resellerBuy1_9 ?? fallback?.resellerBuy1_9,
+      resellerBuy10_50: isLegacyBrokenFloorDefault
+        ? master.resellerBuy10_50
+        : typeof item.resellerBuy10_50 === 'number'
+        ? item.resellerBuy10_50
+        : master?.resellerBuy10_50 ?? fallback?.resellerBuy10_50,
+      resellerBuy51Plus: isLegacyBrokenFloorDefault
+        ? master.resellerBuy51Plus
+        : typeof item.resellerBuy51Plus === 'number'
+        ? item.resellerBuy51Plus
+        : master?.resellerBuy51Plus ?? fallback?.resellerBuy51Plus,
       resellerMinFloor:
         typeof item.resellerMinFloor === 'number'
           ? item.resellerMinFloor
@@ -180,6 +309,26 @@ function normalizeCatalogItems(rawList: CatalogItem[]): CatalogItem[] {
         typeof item.soldCount === 'number' ? item.soldCount : fallback?.soldCount ?? 0,
     };
   });
+
+  if (needsFloorGuardMigration) {
+    try {
+      window.localStorage.setItem(LEGACY_FLOOR_FIX_FLAG, 'true');
+    } catch {
+      // Ignore storage access errors
+    }
+  }
+  if (needsGamingPad280Migration) {
+    try {
+      window.localStorage.setItem(LEGACY_GAMING_PAD_280_FLAG, 'true');
+    } catch {
+      // Ignore storage access errors
+    }
+  }
+  try {
+    window.localStorage.setItem(LEGACY_RESTORE_ZERO_COSTS_FLAG, 'true');
+  } catch {
+    // Ignore storage access errors
+  }
 
   // Append any newly added Master Reference (v13 Sync) items not yet in stored catalog
   const missingMasterItems = MASTER_CATALOG_ENTRIES.filter((m) => !seenIds.has(m.id)).map(
@@ -269,9 +418,7 @@ export default function App() {
       : createBlankCustomer()
   );
   const [pricing, setPricing] = useState<PricingSettings>(() =>
-    savedSession?.pricing
-      ? { ...createDefaultPricing(), ...savedSession.pricing }
-      : createDefaultPricing()
+    normalizePricingDefaults(savedSession?.pricing)
   );
   const [quantities, setQuantities] = useState<Record<string, number>>(() =>
     savedSession?.quantities && typeof savedSession.quantities === 'object'
@@ -436,10 +583,12 @@ export default function App() {
       let recoveredSession = false;
 
       const shopLocalTs = getLocalKeyTimestamp(STORAGE_KEYS.SHOP);
+      const shopIdbTs = idbMeta[STORAGE_KEYS.SHOP] ?? 0;
       if (
         !userMutatedRef.current.shop &&
         (missingInLocalRef.current.shop ||
-          (shopLocalTs > 0 && (idbMeta[STORAGE_KEYS.SHOP] ?? 0) > shopLocalTs))
+          (shopLocalTs > 0 && shopIdbTs > shopLocalTs) ||
+          (shopLocalTs === 0 && shopIdbTs > 0))
       ) {
         const idbShop = await idbMirrorGet<Partial<ShopProfile>>(STORAGE_KEYS.SHOP);
         if (!cancelled && !userMutatedRef.current.shop && idbShop) {
@@ -452,10 +601,12 @@ export default function App() {
       }
 
       const catalogLocalTs = getLocalKeyTimestamp(STORAGE_KEYS.CATALOG);
+      const catalogIdbTs = idbMeta[STORAGE_KEYS.CATALOG] ?? 0;
       if (
         !userMutatedRef.current.catalog &&
         (missingInLocalRef.current.catalog ||
-          (catalogLocalTs > 0 && (idbMeta[STORAGE_KEYS.CATALOG] ?? 0) > catalogLocalTs))
+          (catalogLocalTs > 0 && catalogIdbTs > catalogLocalTs) ||
+          (catalogLocalTs === 0 && catalogIdbTs > 0))
       ) {
         const idbCatalog = await idbMirrorGet<CatalogItem[]>(STORAGE_KEYS.CATALOG);
         if (!cancelled && !userMutatedRef.current.catalog && Array.isArray(idbCatalog) && idbCatalog.length > 0) {
@@ -499,10 +650,12 @@ export default function App() {
       }
 
       const sessionLocalTs = getLocalKeyTimestamp(STORAGE_KEYS.SESSION);
+      const sessionIdbTs = idbMeta[STORAGE_KEYS.SESSION] ?? 0;
       if (
         !userMutatedRef.current.session &&
         (missingInLocalRef.current.session ||
-          (sessionLocalTs > 0 && (idbMeta[STORAGE_KEYS.SESSION] ?? 0) > sessionLocalTs))
+          (sessionLocalTs > 0 && sessionIdbTs > sessionLocalTs) ||
+          (sessionLocalTs === 0 && sessionIdbTs > 0))
       ) {
         const idbSession = await idbMirrorGet<ActiveSessionState>(STORAGE_KEYS.SESSION);
         if (!cancelled && !userMutatedRef.current.session && idbSession) {
@@ -515,7 +668,7 @@ export default function App() {
           if (idbSession.invoiceNumber) setInvoiceNumber(idbSession.invoiceNumber);
           if (idbSession.documentType) setDocumentType(idbSession.documentType);
           if (idbSession.customer) setCustomer({ ...createBlankCustomer(), ...idbSession.customer });
-          if (idbSession.pricing) setPricing({ ...createDefaultPricing(), ...idbSession.pricing });
+          if (idbSession.pricing) setPricing(normalizePricingDefaults(idbSession.pricing));
           if (idbSession.quantities) setQuantities(idbSession.quantities);
           if (typeof idbSession.downpaymentPaid === 'number') {
             setDownpaymentPaid(Math.max(0, idbSession.downpaymentPaid));
@@ -647,6 +800,18 @@ export default function App() {
       }
     };
 
+    const flushPendingCatalogDeletions = async (uid: string): Promise<void> => {
+      const pending = getPendingDeletedCatalogIds();
+      for (const delId of pending) {
+        try {
+          await deleteCatalogItemFromCloud(uid, delId);
+          clearPendingDeletedCatalogId(delId);
+        } catch {
+          // Keep tombstone queued if offline or transient error
+        }
+      }
+    };
+
     const mergeOrdersByUpdatedAt = (localList: SavedOrder[], cloudList: SavedOrder[]): SavedOrder[] => {
       const deletedSet = getDeletedIdSet();
       const merged = new Map<string, SavedOrder>();
@@ -674,6 +839,7 @@ export default function App() {
     const pushPendingLocalChangesToCloud = async (snap?: Awaited<ReturnType<typeof fetchCloudWorkspaceSnapshot>>) => {
       if (!navigator.onLine || cancelled) return;
       await flushPendingOrderDeletions(authUser.uid);
+      await flushPendingCatalogDeletions(authUser.uid);
       if (cancelled) return;
 
       const snapshot = snap ?? (await fetchCloudWorkspaceSnapshot(authUser.uid));
@@ -683,18 +849,31 @@ export default function App() {
       const cloudShopTs = snapshot.shopClientUpdatedAt
         ? Date.parse(snapshot.shopClientUpdatedAt) || 0
         : 0;
-      if (localShopTs > cloudShopTs) {
-        await pushShopProfileToCloud(authUser.uid, latestSnapshotRef.current.shop).catch(() => {});
+      if (getPendingShopSync() || localShopTs > cloudShopTs) {
+        try {
+          await pushShopProfileToCloud(authUser.uid, latestSnapshotRef.current.shop);
+          setPendingShopSync(false);
+        } catch {
+          setPendingShopSync(true);
+        }
       }
 
       const localOrders = latestSnapshotRef.current.orders;
+      const pendingOrderIds = new Set(getPendingOrderSyncIds());
       const cloudById = new Map(snapshot.orders.map((o) => [o.id, o]));
-      for (const lo of localOrders.slice(0, 40)) {
+      for (let idx = 0; idx < localOrders.length; idx += 1) {
+        const lo = localOrders[idx];
         const co = cloudById.get(lo.id);
         const localTs = Date.parse(lo.updatedAt || '') || 0;
         const cloudTs = co ? Date.parse(co.updatedAt || '') || 0 : -1;
-        if (!co || localTs > cloudTs) {
-          await pushOrderToCloud(authUser.uid, lo).catch(() => {});
+        const shouldPush = pendingOrderIds.has(lo.id) || (idx < 40 && (!co || localTs > cloudTs));
+        if (shouldPush) {
+          try {
+            await pushOrderToCloud(authUser.uid, lo);
+            clearPendingOrderSyncId(lo.id);
+          } catch {
+            queuePendingOrderSyncId(lo.id);
+          }
         }
       }
 
@@ -723,6 +902,7 @@ export default function App() {
 
         await ensureUserAccountDoc(authUser);
         await flushPendingOrderDeletions(authUser.uid);
+        await flushPendingCatalogDeletions(authUser.uid);
         const snap = await fetchCloudWorkspaceSnapshot(authUser.uid);
         if (cancelled) return;
 
@@ -730,29 +910,67 @@ export default function App() {
         const cloudShopTs = snap.shopClientUpdatedAt
           ? Date.parse(snap.shopClientUpdatedAt) || 0
           : 0;
+        const hasPendingShop = getPendingShopSync();
         if (
           snap.shopPatch &&
           !userMutatedRef.current.shop &&
+          !hasPendingShop &&
           (missingInLocalRef.current.shop || cloudShopTs >= localShopTs)
         ) {
           commitShop((prev) => ({ ...prev, ...snap.shopPatch }));
-        } else if (localShopTs > cloudShopTs) {
-          void pushShopProfileToCloud(authUser.uid, latestSnapshotRef.current.shop).catch(() => {});
+        } else if (hasPendingShop || localShopTs > cloudShopTs) {
+          void pushShopProfileToCloud(authUser.uid, latestSnapshotRef.current.shop)
+            .then(() => setPendingShopSync(false))
+            .catch(() => setPendingShopSync(true));
         }
 
         const pendingCatalogSet = new Set(getPendingCatalogSyncIds());
+        const deletedCatalogSet = new Set(getPendingDeletedCatalogIds());
         if (snap.catalogOverrides.length > 0 && !userMutatedRef.current.catalog) {
-          const overrideMap = new Map(snap.catalogOverrides.map((c) => [c.id, c]));
+          const overrideMap = new Map(
+            snap.catalogOverrides
+              .filter((c) => c.id && !deletedCatalogSet.has(c.id))
+              .map((c) => [c.id!, c])
+          );
           commitCatalog((prev) => {
             const seen = new Set<string>();
-            const merged = prev.map((item) => {
-              seen.add(item.id);
-              if (pendingCatalogSet.has(item.id)) return item;
-              const ov = overrideMap.get(item.id);
-              return ov ? { ...item, ...ov } : item;
-            });
+            const merged = prev
+              .filter((item) => !deletedCatalogSet.has(item.id))
+              .map((item) => {
+                seen.add(item.id);
+                if (pendingCatalogSet.has(item.id)) return item;
+                const ov = overrideMap.get(item.id);
+                if (!ov) return item;
+                const master = MASTER_ENTRY_MAP.get(item.id);
+                const isCloudLegacyRate =
+                  (item.id === 'rock-photo-large' &&
+                    ov.directRetail === 320 &&
+                    ov.directMinFloor === 333) ||
+                  (item.id === 'metal-sheet-frame-l34' &&
+                    ov.directRetail === 240 &&
+                    ov.directMinFloor === 252) ||
+                  (item.id === 'mousepad-gaming-3mm' && ov.directRetail === 210);
+                const isCloudZeroMasterCost =
+                  Boolean(master && master.totalUnitCost > 0) &&
+                  ov.cost !== undefined &&
+                  (typeof ov.cost !== 'number' || !Number.isFinite(ov.cost) || ov.cost <= 0);
+                if (isCloudLegacyRate || isCloudZeroMasterCost) {
+                  queuePendingCatalogSyncId(item.id);
+                  return {
+                    ...item,
+                    ...ov,
+                    directRetail: isCloudLegacyRate && master ? master.directRetail : ov.directRetail ?? item.directRetail,
+                    cost: isCloudZeroMasterCost && master ? master.totalUnitCost : ov.cost ?? item.cost,
+                    blankCost:
+                      typeof ov.blankCost === 'number' && ov.blankCost > 0
+                        ? ov.blankCost
+                        : item.blankCost,
+                  };
+                }
+                return { ...item, ...ov };
+              });
             for (const ov of snap.catalogOverrides) {
-              if (ov.id && !seen.has(ov.id) && ov.name) {
+              if (ov.id && !deletedCatalogSet.has(ov.id) && !seen.has(ov.id) && ov.name) {
                 merged.unshift({
                   id: ov.id,
                   name: ov.name,
@@ -857,13 +1075,24 @@ export default function App() {
     }
     const user = authUserRef.current;
     if (user && user.emailVerified && navigator.onLine) {
-      void pushOrderToCloud(user.uid, order).catch(() => {});
+      void pushOrderToCloud(user.uid, order)
+        .then(() => {
+          clearPendingOrderSyncId(order.id);
+        })
+        .catch(() => {
+          queuePendingOrderSyncId(order.id);
+        });
+    } else {
+      queuePendingOrderSyncId(order.id);
     }
   };
 
   const scheduleOrderCloudSync = (order: SavedOrder, delayMs = 1200) => {
     const user = authUserRef.current;
-    if (!user || !user.emailVerified || !navigator.onLine) return;
+    if (!user || !user.emailVerified || !navigator.onLine) {
+      queuePendingOrderSyncId(order.id);
+      return;
+    }
     const prevTimer = orderSyncTimersRef.current.get(order.id);
     if (prevTimer) window.clearTimeout(prevTimer);
     const timer = window.setTimeout(() => {
@@ -871,13 +1100,22 @@ export default function App() {
       const activeUser = authUserRef.current;
       const latestOrder = latestSnapshotRef.current.orders.find((o) => o.id === order.id);
       if (activeUser && activeUser.emailVerified && navigator.onLine && latestOrder) {
-        void pushOrderToCloud(activeUser.uid, latestOrder).catch(() => {});
+        void pushOrderToCloud(activeUser.uid, latestOrder)
+          .then(() => {
+            clearPendingOrderSyncId(latestOrder.id);
+          })
+          .catch(() => {
+            queuePendingOrderSyncId(latestOrder.id);
+          });
+      } else if (latestOrder) {
+        queuePendingOrderSyncId(latestOrder.id);
       }
     }, delayMs);
     orderSyncTimersRef.current.set(order.id, timer);
   };
 
   const syncSingleCatalogItemCloud = (item: CatalogItem) => {
+    clearPendingDeletedCatalogId(item.id);
     const user = authUserRef.current;
     if (!user || !user.emailVerified || !navigator.onLine) {
       queuePendingCatalogSyncId(item.id);
@@ -906,12 +1144,23 @@ export default function App() {
   const handleUpdateShopWithCloud = (nextShop: ShopProfile) => {
     commitShop(nextShop);
     const user = authUserRef.current;
-    if (!user || !user.emailVerified || !navigator.onLine) return;
+    if (!user || !user.emailVerified || !navigator.onLine) {
+      setPendingShopSync(true);
+      return;
+    }
     if (shopSyncTimerRef.current) window.clearTimeout(shopSyncTimerRef.current);
     shopSyncTimerRef.current = window.setTimeout(() => {
       const activeUser = authUserRef.current;
       if (activeUser && activeUser.emailVerified && navigator.onLine) {
-        void pushShopProfileToCloud(activeUser.uid, nextShop).catch(() => {});
+        void pushShopProfileToCloud(activeUser.uid, nextShop)
+          .then(() => {
+            setPendingShopSync(false);
+          })
+          .catch(() => {
+            setPendingShopSync(true);
+          });
+      } else {
+        setPendingShopSync(true);
       }
     }, 1500);
   };
@@ -1019,9 +1268,19 @@ export default function App() {
         await deleteOrderFromCloud(authUser.uid, delId);
         clearPendingDeletedOrderId(delId);
       }
+      for (const delCatalogId of getPendingDeletedCatalogIds()) {
+        await deleteCatalogItemFromCloud(authUser.uid, delCatalogId);
+        clearPendingDeletedCatalogId(delCatalogId);
+      }
       await pushShopProfileToCloud(authUser.uid, latestSnapshotRef.current.shop);
+      setPendingShopSync(false);
       const allOrders = latestSnapshotRef.current.orders;
-      await Promise.all(allOrders.map((o) => pushOrderToCloud(authUser.uid, o)));
+      await Promise.all(
+        allOrders.map(async (o) => {
+          await pushOrderToCloud(authUser.uid, o);
+          clearPendingOrderSyncId(o.id);
+        })
+      );
       const defaultsMap = new Map(INITIAL_PRODUCTS.map((p) => [p.id, p]));
       const pendingCatalogSet = new Set(getPendingCatalogSyncIds());
       const modifiedCatalog = latestSnapshotRef.current.catalog.filter((item) => {
@@ -1412,10 +1671,15 @@ export default function App() {
       catalogSyncTimersRef.current.delete(itemId);
     }
     clearPendingCatalogSyncId(itemId);
+    queuePendingDeletedCatalogId(itemId);
     const nextCatalog = commitCatalog((prev) => prev.filter((item) => item.id !== itemId));
     const user = authUserRef.current;
     if (user && user.emailVerified && navigator.onLine) {
-      void deleteCatalogItemFromCloud(user.uid, itemId).catch(() => {});
+      void deleteCatalogItemFromCloud(user.uid, itemId)
+        .then(() => {
+          clearPendingDeletedCatalogId(itemId);
+        })
+        .catch(() => {});
     }
     const nextQuantities = { ...quantities };
     delete nextQuantities[itemId];
@@ -1861,8 +2125,8 @@ export default function App() {
       ? latestSnapshotRef.current.catalog.find((c) => c.id === input.catalogItemId)
       : null;
 
-    const hasExplicitPrice = Number.isFinite(input.unitPrice) && input.unitPrice >= 0;
-    const hasExplicitCost = Number.isFinite(input.unitCost) && input.unitCost >= 0;
+    const hasExplicitPrice = Number.isFinite(input.unitPrice) && input.unitPrice > 0;
+    const hasExplicitCost = Number.isFinite(input.unitCost) && input.unitCost > 0;
 
     const lineItem: CatalogItem = existingCatalogItem
       ? {
@@ -2194,6 +2458,7 @@ export default function App() {
       applyStockDeltas(prevDeducted, {});
     }
     commitOrders((prev) => prev.filter((o) => o.id !== orderId));
+    clearPendingOrderSyncId(orderId);
     queuePendingDeletedOrderId(orderId);
     const user = authUserRef.current;
     if (user && user.emailVerified && navigator.onLine) {

@@ -106,8 +106,8 @@ export function calculateOrderPricing(
   baseCost: number,
   quantity: number,
   markupPct = 0.5,
-  discount10Pct = 0.15,
-  discount50Pct = 0.3
+  discount10Pct = 0.05,
+  discount50Pct = 0.1
 ): OrderPricingBreakdown {
   const safeCost = Math.max(0, Number.isFinite(baseCost) ? baseCost : 0);
   const safeQty = Math.max(0, Number.isFinite(quantity) ? quantity : 0);
@@ -116,7 +116,7 @@ export function calculateOrderPricing(
   let discountPct = 0;
   if (safeQty >= 50) {
     discountPct = Math.min(1, Math.max(0, discount50Pct));
-  } else if (safeQty >= 10) {
+  } else if (safeQty >= 11) {
     discountPct = Math.min(1, Math.max(0, discount10Pct));
   }
 
@@ -137,10 +137,10 @@ export function calcAutoUnitPrice(
   qtyOrIsBulk: number | boolean,
   pricing: PricingSettings
 ): number {
-  const qty = typeof qtyOrIsBulk === 'number' ? qtyOrIsBulk : qtyOrIsBulk ? 10 : 1;
+  const qty = typeof qtyOrIsBulk === 'number' ? qtyOrIsBulk : qtyOrIsBulk ? 11 : 1;
   const markupPct = Math.max(0, pricing.retailMarkup) / 100;
-  const d10 = Math.max(0, pricing.bulkDiscount10 ?? 15) / 100;
-  const d50 = Math.max(0, pricing.bulkDiscount50 ?? 30) / 100;
+  const d10 = Math.max(0, pricing.bulkDiscount10 ?? 5) / 100;
+  const d50 = Math.max(0, pricing.bulkDiscount50 ?? 10) / 100;
   return calculateOrderPricing(cost, qty, markupPct, d10, d50).finalUnitPrice;
 }
 
@@ -157,7 +157,7 @@ export function getEffectiveUnitPrice(
 } {
   const effectiveQty = Math.max(1, qty);
   const customerType = pricing.customerType ?? 'direct';
-  const isBulk = effectiveQty >= (pricing.bulkThreshold || 10);
+  const isBulk = effectiveQty >= (pricing.bulkThreshold || 11);
 
   if (item.manualPrice !== null && item.manualPrice !== undefined) {
     return {
@@ -218,34 +218,38 @@ export function getEffectiveUnitPrice(
 
     return {
       unitPrice: Number(Math.max(0, matched.unitPrice).toFixed(2)),
-      isBulk: matched.minQty >= (pricing.bulkThreshold || 10),
+      isBulk: matched.minQty >= (pricing.bulkThreshold || 11),
       isManualPrice: false,
       tierLabel,
       discountApplied: 'Tiered',
     };
   }
 
-  const d10 = Math.max(0, pricing.bulkDiscount10 ?? 15) / 100;
-  const d50 = Math.max(0, pricing.bulkDiscount50 ?? 30) / 100;
+  const d10 = Math.max(0, pricing.bulkDiscount10 ?? 5) / 100;
+  const d50 = Math.max(0, pricing.bulkDiscount50 ?? 10) / 100;
 
-  // Use official Master Direct Retail (1-9) as retail anchor when defined
+  // Use official Master Direct Retail (1-10) as the single Direct Client rate anchor
   if (typeof item.directRetail === 'number' && item.directRetail > 0) {
-    const discountPct = effectiveQty >= 50 ? Math.min(1, d50) : effectiveQty >= 10 ? Math.min(1, d10) : 0;
-    const unitPrice = Number((item.directRetail * (1 - discountPct)).toFixed(2));
+    const discountPct = effectiveQty >= 50 ? Math.min(1, d50) : effectiveQty >= 11 ? Math.min(1, d10) : 0;
+    const rawUnitPrice = Number((item.directRetail * (1 - discountPct)).toFixed(2));
+    const minFloor = typeof item.directMinFloor === 'number' && item.directMinFloor > 0 ? item.directMinFloor : null;
+    const hitFloorGuard = minFloor !== null && rawUnitPrice < minFloor;
+    const unitPrice = hitFloorGuard ? Number(minFloor!.toFixed(2)) : rawUnitPrice;
     const discountLabel = `${Math.round(discountPct * 100)}%`;
-    const tierLabel =
-      effectiveQty >= 50 && discountPct > 0
-        ? `50+ (-${discountLabel})`
-        : effectiveQty >= 10 && discountPct > 0
-        ? `10+ (-${discountLabel})`
-        : 'Direct Retail';
+    const tierLabel = hitFloorGuard
+      ? `${effectiveQty >= 50 ? '50+' : effectiveQty >= 11 ? '11+' : 'Direct'} (Floor)`
+      : effectiveQty >= 50 && discountPct > 0
+      ? `50+ (-${discountLabel})`
+      : effectiveQty >= 11 && discountPct > 0
+      ? `11+ (-${discountLabel})`
+      : 'Direct Retail';
 
     return {
       unitPrice,
-      isBulk: effectiveQty >= 10,
+      isBulk: effectiveQty >= 11,
       isManualPrice: false,
       tierLabel,
-      discountApplied: discountLabel,
+      discountApplied: hitFloorGuard ? 'Floor' : discountLabel,
     };
   }
 
@@ -255,13 +259,13 @@ export function getEffectiveUnitPrice(
   const tierLabel =
     effectiveQty >= 50 && d50 > 0
       ? `50+ (-${result.discountApplied})`
-      : effectiveQty >= 10 && d10 > 0
-      ? `10+ (-${result.discountApplied})`
+      : effectiveQty >= 11 && d10 > 0
+      ? `11+ (-${result.discountApplied})`
       : 'Retail';
 
   return {
     unitPrice: result.finalUnitPrice,
-    isBulk: effectiveQty >= 10,
+    isBulk: effectiveQty >= 11,
     isManualPrice: false,
     tierLabel,
     discountApplied: result.discountApplied,

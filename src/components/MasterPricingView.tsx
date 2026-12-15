@@ -13,6 +13,7 @@ import { MASTER_COST_ASSUMPTIONS, MASTER_SECTIONS } from '../data/masterPricingD
 import { CatalogItem, MasterSectionId } from '../types/printshop';
 import { formatPHP, getLocalDateISO } from '../utils/formatters';
 import { usePersistedSectionState } from '../utils/storage';
+import { NumericCostInput } from './NumericCostInput';
 
 interface MasterPricingViewProps {
   catalog: CatalogItem[];
@@ -201,16 +202,11 @@ export const MasterPricingView: React.FC<MasterPricingViewProps> = ({
       return <span className={`font-mono text-xs tabular-nums ${extraClass}`}>{formatPHP(safeVal)}</span>;
     }
     return (
-      <input
-        type="number"
-        min={0}
-        step="any"
-        aria-label={`${item.name} ${field}`}
+      <NumericCostInput
         value={safeVal}
-        onChange={(e) => {
-          const parsed = Math.max(0, Number(e.target.value) || 0);
-          onUpdateCatalogItem(item.id, { [field]: parsed });
-        }}
+        allowZero={false}
+        ariaLabel={`${item.name} ${field}`}
+        onCommit={(parsed) => onUpdateCatalogItem(item.id, { [field]: parsed })}
         className="w-20 rounded border border-slate-300 bg-white px-1.5 py-1 text-right font-mono text-xs font-semibold text-slate-900 tabular-nums focus:border-blue-600 focus:outline-none"
       />
     );

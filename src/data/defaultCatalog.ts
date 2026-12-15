@@ -41,12 +41,6 @@ const RAW_STARTER_OVERRIDES: CatalogItem[] = [
     blankCost: 35.00,
     defaultQty: 10,
     manualPrice: null,
-    priceTiers: [
-      { minQty: 1, maxQty: 9, unitPrice: 100, label: '1–9 pcs' },
-      { minQty: 10, maxQty: 29, unitPrice: 80, label: '10–29 pcs' },
-      { minQty: 30, maxQty: 49, unitPrice: 70, label: '30–49 pcs' },
-      { minQty: 50, maxQty: null, unitPrice: 60, label: '50+ pcs' },
-    ],
     stockQty: 72,
     lowStockThreshold: 15,
     soldCount: 10,
@@ -104,11 +98,12 @@ export function getDefaultQuantities(): Record<string, number> {
 export function createDefaultPricing(): PricingSettings {
   return {
     customerType: 'direct',
+    useMsrpRetail: false,
     retailMarkup: 50,
     bulkMarkup: 65,
-    bulkThreshold: 10,
-    bulkDiscount10: 15,
-    bulkDiscount50: 30,
+    bulkThreshold: 11,
+    bulkDiscount10: 5,
+    bulkDiscount50: 10,
     layoutFee: 0,
     downpaymentPercent: 50,
     rushEnabled: false,

@@ -13,7 +13,7 @@ import {
   Unsubscribe,
   where,
 } from 'firebase/firestore';
-import { INITIAL_PRODUCTS } from '../data/defaultCatalog';
+import { INITIAL_PRODUCTS, PRODUCT_CATEGORIES } from '../data/defaultCatalog';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import {
   CatalogItem,
@@ -21,6 +21,7 @@ import {
   MasterSectionId,
   OrderStatus,
   PricingSettings,
+  ProductCategory,
   SavedOrder,
   ShopProfile,
 } from '../types/printshop';
@@ -177,11 +178,12 @@ export async function pushOrderToCloud(
 
   const safePricing = {
     customerType: order.pricing.customerType ?? 'direct',
+    useMsrpRetail: false,
     retailMarkup: Number(order.pricing.retailMarkup) || 0,
     bulkMarkup: Number(order.pricing.bulkMarkup) || 0,
-    bulkThreshold: Number(order.pricing.bulkThreshold) || 20,
-    bulkDiscount10: Number(order.pricing.bulkDiscount10 ?? 15),
-    bulkDiscount50: Number(order.pricing.bulkDiscount50 ?? 30),
+    bulkThreshold: Number(order.pricing.bulkThreshold) || 11,
+    bulkDiscount10: Number(order.pricing.bulkDiscount10 ?? 5),
+    bulkDiscount50: Number(order.pricing.bulkDiscount50 ?? 10),
     layoutFee: Math.max(0, Number(order.pricing.layoutFee) || 0),
     downpaymentPercent: Number(order.pricing.downpaymentPercent) || 50,
     rushEnabled: Boolean(order.pricing.rushEnabled),
@@ -415,19 +417,28 @@ function hydrateSavedOrderFromFirestore(
     quantities: (data.quantities as Record<string, number>) || {},
     stockDeducted: (data.stockDeducted as Record<string, number>) || {},
     catalogSnapshot,
-    pricing: (data.pricing as PricingSettings) || {
-      customerType: 'direct',
-      retailMarkup: 50,
-      bulkMarkup: 35,
-      bulkThreshold: 20,
-      bulkDiscount10: 15,
-      bulkDiscount50: 30,
-      layoutFee: 0,
-      downpaymentPercent: 50,
-      rushEnabled: false,
-      rushPercent: 25,
-      includePaymentInCopy: true,
-    },
+    pricing: data.pricing
+      ? {
+          ...(data.pricing as PricingSettings),
+          useMsrpRetail:
+            typeof data.pricing.useMsrpRetail === 'boolean'
+              ? data.pricing.useMsrpRetail
+              : false,
+        }
+      : {
+          customerType: 'direct',
+          useMsrpRetail: false,
+          retailMarkup: 50,
+          bulkMarkup: 35,
+          bulkThreshold: 11,
+          bulkDiscount10: 5,
+          bulkDiscount50: 10,
+          layoutFee: 0,
+          downpaymentPercent: 50,
+          rushEnabled: false,
+          rushPercent: 25,
+          includePaymentInCopy: true,
+        },
     totals: {
       lines,
       chartLines,
@@ -524,17 +535,26 @@ export async function fetchCloudWorkspaceSnapshot(rawUid: string): Promise<{
       }
       catalogOverrides.push({
         id: data.id,
-        name: data.name,
-        category: data.category,
-        unitLabel: data.unitLabel,
-        cost: data.cost,
-        blankCost: data.blankCost ?? undefined,
-        defaultQty: data.defaultQty,
-        manualPrice: data.manualPrice ?? null,
-        stockQty: data.stockQty,
-        lowStockThreshold: data.lowStockThreshold,
-        soldCount: data.soldCount,
-        isCustom: data.isCustom,
+        ...(typeof data.name === 'string' ? { name: data.name } : {}),
+        ...(typeof data.category === 'string' &&
+        PRODUCT_CATEGORIES.includes(data.category as ProductCategory)
+          ? { category: data.category as ProductCategory }
+          : {}),
+        ...(typeof data.unitLabel === 'string' ? { unitLabel: data.unitLabel } : {}),
+        ...(typeof data.cost === 'number' && Number.isFinite(data.cost) ? { cost: data.cost } : {}),
+        ...(typeof data.blankCost === 'number' && Number.isFinite(data.blankCost)
+          ? { blankCost: data.blankCost }
+          : {}),
+        ...(typeof data.defaultQty === 'number' ? { defaultQty: data.defaultQty } : {}),
+        ...(data.manualPrice === null || typeof data.manualPrice === 'number'
+          ? { manualPrice: data.manualPrice }
+          : {}),
+        ...(typeof data.stockQty === 'number' ? { stockQty: data.stockQty } : {}),
+        ...(typeof data.lowStockThreshold === 'number'
+          ? { lowStockThreshold: data.lowStockThreshold }
+          : {}),
+        ...(typeof data.soldCount === 'number' ? { soldCount: data.soldCount } : {}),
+        ...(typeof data.isCustom === 'boolean' ? { isCustom: data.isCustom } : {}),
         ...(typeof data.masterSection === 'string' &&
         ALLOWED_MASTER_SECTIONS.includes(data.masterSection as MasterSectionId)
           ? { masterSection: data.masterSection as MasterSectionId }

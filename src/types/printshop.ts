@@ -66,6 +66,7 @@ export type PricingCustomerType = 'direct' | 'reseller';
 
 export interface PricingSettings {
   customerType?: PricingCustomerType;
+  useMsrpRetail?: boolean;
   retailMarkup: number;
   bulkMarkup: number;
   bulkThreshold: number;

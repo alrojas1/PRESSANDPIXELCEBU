@@ -404,11 +404,12 @@ export const OrderTrackerView: React.FC<OrderTrackerViewProps> = ({
     const parsedQty = Math.max(1, Math.round(Number(quickAdd.qty) || 1));
     const { unitPrice } = getEffectiveUnitPrice(found, parsedQty, {
       customerType: 'direct',
+      useMsrpRetail: false,
       retailMarkup: 50,
       bulkMarkup: 35,
-      bulkThreshold: 20,
-      bulkDiscount10: 15,
-      bulkDiscount50: 30,
+      bulkThreshold: 11,
+      bulkDiscount10: 5,
+      bulkDiscount50: 10,
       layoutFee: 0,
       downpaymentPercent: 50,
       rushEnabled: false,
@@ -430,11 +431,12 @@ export const OrderTrackerView: React.FC<OrderTrackerViewProps> = ({
       if (found) {
         const { unitPrice } = getEffectiveUnitPrice(found, parsedQty, {
           customerType: 'direct',
+          useMsrpRetail: false,
           retailMarkup: 50,
           bulkMarkup: 35,
-          bulkThreshold: 20,
-          bulkDiscount10: 15,
-          bulkDiscount50: 30,
+          bulkThreshold: 11,
+          bulkDiscount10: 5,
+          bulkDiscount50: 10,
           layoutFee: 0,
           downpaymentPercent: 50,
           rushEnabled: false,

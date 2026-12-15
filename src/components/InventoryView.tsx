@@ -19,6 +19,7 @@ import {
 } from '../types/printshop';
 import { formatPHP, getEffectiveUnitPrice } from '../utils/formatters';
 import { usePersistedSectionState } from '../utils/storage';
+import { NumericCostInput } from './NumericCostInput';
 
 interface InventoryViewProps {
   catalog: CatalogItem[];
@@ -581,16 +582,12 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                       </td>
 
                       <td className="px-2 py-3 text-right">
-                        <input
-                          type="number"
-                          min={0}
-                          step="any"
-                          aria-label={`${item.name} cost`}
+                        <NumericCostInput
                           value={item.cost}
-                          onChange={(e) =>
-                            onUpdateCatalogItem(item.id, {
-                              cost: Math.max(0, Number(e.target.value) || 0),
-                            })
+                          allowZero={Boolean(item.isCustom)}
+                          ariaLabel={`${item.name} cost`}
+                          onCommit={(nextCost) =>
+                            onUpdateCatalogItem(item.id, { cost: nextCost })
                           }
                           className="w-24 rounded border border-slate-200 bg-white px-2 py-1 text-right font-mono text-xs font-semibold text-slate-700 tabular-nums focus:border-blue-600 focus:outline-none"
                         />
