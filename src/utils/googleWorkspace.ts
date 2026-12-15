@@ -31,9 +31,33 @@ export interface PickedDriveDocument {
   url?: string;
 }
 
+export interface CalendarSummary {
+  id: string;
+  summary: string;
+  primary?: boolean;
+  timeZone?: string;
+  backgroundColor?: string;
+  accessRole?: string;
+}
+
+export interface CalendarEventSummary {
+  id: string;
+  summary: string;
+  description?: string;
+  location?: string;
+  htmlLink?: string;
+  status?: string;
+  start: { date?: string; dateTime?: string };
+  end: { date?: string; dateTime?: string };
+  extendedProperties?: {
+    private?: Record<string, string>;
+  };
+}
+
 const DRIVE_API = 'https://www.googleapis.com/drive/v3';
 const DRIVE_UPLOAD_API = 'https://www.googleapis.com/upload/drive/v3';
 const SHEETS_API = 'https://sheets.googleapis.com/v4';
+const CALENDAR_API = 'https://www.googleapis.com/calendar/v3';
 export const DRIVE_BACKUP_FILENAME = 'press-pixel-cebu-backup.json';
 
 function ensureOnline(actionLabel: string): void {
@@ -528,6 +552,182 @@ export async function openGooglePicker(
     const picker = builder.build();
     picker.setVisible(true);
   });
+}
+
+function addDaysToIsoDate(isoDate: string, days: number): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate);
+  if (!match) return isoDate;
+  const dt = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]) + days));
+  return dt.toISOString().slice(0, 10);
+}
+
+function normalizeIsoDate(raw: string | undefined): string {
+  if (raw && /^\d{4}-\d{2}-\d{2}$/.test(raw.trim())) {
+    return raw.trim();
+  }
+  return new Date().toISOString().slice(0, 10);
+}
+
+export async function listUserCalendars(accessToken: string): Promise<CalendarSummary[]> {
+  ensureOnline('load Google Calendars');
+  const res = await fetch(`${CALENDAR_API}/users/me/calendarList?minAccessRole=writer`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  if (!res.ok) {
+    throw new Error(await parseGoogleError(res, 'Failed to list Google Calendars'));
+  }
+  const data = (await res.json()) as { items?: CalendarSummary[] };
+  const items = data.items ?? [];
+  return [...items].sort((a, b) => Number(Boolean(b.primary)) - Number(Boolean(a.primary)));
+}
+
+export async function listUpcomingCalendarEvents(
+  accessToken: string,
+  calendarId = 'primary',
+  timeMinIso?: string
+): Promise<CalendarEventSummary[]> {
+  ensureOnline('load Google Calendar events');
+  const fromDate = timeMinIso || new Date(Date.now() - 7 * 86400 * 1000).toISOString();
+  const params = new URLSearchParams({
+    singleEvents: 'true',
+    orderBy: 'startTime',
+    timeMin: fromDate,
+    maxResults: '40',
+  });
+  const res = await fetch(
+    `${CALENDAR_API}/calendars/${encodeURIComponent(calendarId)}/events?${params.toString()}`,
+    {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    }
+  );
+  if (!res.ok) {
+    throw new Error(await parseGoogleError(res, 'Failed to load Google Calendar events'));
+  }
+  const data = (await res.json()) as { items?: CalendarEventSummary[] };
+  return (data.items ?? []).filter((ev) => ev.status !== 'cancelled');
+}
+
+function buildOrderEventPayload(order: SavedOrder) {
+  const dueDate = normalizeIsoDate(order.customer.dueDate || order.customer.orderDate);
+  const nextDay = addDaysToIsoDate(dueDate, 1);
+  const payments = resolveOrderPayments({
+    grandTotal: order.totals.grandTotal,
+    requiredDownpayment: order.totals.requiredDownpayment,
+    dpPaidAmount: order.dpPaidAmount,
+    downpaymentPaid: order.downpaymentPaid,
+    deliveryPaidAmount: order.deliveryPaidAmount,
+    status: order.status,
+  });
+  const client = order.customer.name || 'Walk-in / Online Client';
+  const itemsSummary =
+    order.totals.lines.map((l) => `${l.qty}x ${l.item.name}`).join(', ') || 'Custom Fee Only';
+  const rushPrefix = order.pricing.rushEnabled ? '[RUSH] ' : '';
+
+  const descriptionLines = [
+    `Order Ref: #${order.invoiceNumber}`,
+    `Customer: ${client}${order.customer.contact ? ` (${order.customer.contact})` : ''}`,
+    `Status: ${order.status}`,
+    `Fulfillment: ${order.customer.deliveryMethod}`,
+    `Items: ${itemsSummary}`,
+    `Grand Total: ${formatPHP(order.totals.grandTotal)}`,
+    `Received: ${formatPHP(payments.totalReceived)} · Balance Due: ${formatPHP(payments.remainingBalance)}`,
+  ];
+  if (order.customer.notes) {
+    descriptionLines.push(`Notes: ${order.customer.notes}`);
+  }
+
+  return {
+    summary: `${rushPrefix}${order.invoiceNumber} — ${client} (Due)`,
+    location: order.customer.deliveryMethod,
+    description: descriptionLines.join('\n'),
+    start: { date: dueDate },
+    end: { date: nextDay },
+    extendedProperties: {
+      private: {
+        ppcOrderId: order.id,
+        ppcInvoiceNumber: order.invoiceNumber,
+      },
+    },
+    reminders: {
+      useDefault: true,
+    },
+  };
+}
+
+export async function upsertOrderCalendarEvent(
+  accessToken: string,
+  order: SavedOrder,
+  calendarId = 'primary'
+): Promise<{ event: CalendarEventSummary; action: 'created' | 'updated' }> {
+  ensureOnline('sync order due date to Google Calendar');
+  const searchParams = new URLSearchParams({
+    privateExtendedProperty: `ppcOrderId=${order.id}`,
+    maxResults: '5',
+  });
+  const searchRes = await fetch(
+    `${CALENDAR_API}/calendars/${encodeURIComponent(calendarId)}/events?${searchParams.toString()}`,
+    {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    }
+  );
+  if (!searchRes.ok) {
+    throw new Error(await parseGoogleError(searchRes, 'Failed to check existing Calendar event'));
+  }
+  const existingData = (await searchRes.json()) as { items?: CalendarEventSummary[] };
+  const existing = (existingData.items ?? []).find((ev) => ev.status !== 'cancelled');
+  const payload = buildOrderEventPayload(order);
+
+  if (existing) {
+    const updateRes = await fetch(
+      `${CALENDAR_API}/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(existing.id)}`,
+      {
+        method: 'PUT',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(payload),
+      }
+    );
+    if (!updateRes.ok) {
+      throw new Error(await parseGoogleError(updateRes, 'Failed to update Google Calendar event'));
+    }
+    return { event: (await updateRes.json()) as CalendarEventSummary, action: 'updated' };
+  }
+
+  const createRes = await fetch(
+    `${CALENDAR_API}/calendars/${encodeURIComponent(calendarId)}/events`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+    }
+  );
+  if (!createRes.ok) {
+    throw new Error(await parseGoogleError(createRes, 'Failed to create Google Calendar event'));
+  }
+  return { event: (await createRes.json()) as CalendarEventSummary, action: 'created' };
+}
+
+export async function deleteCalendarEvent(
+  accessToken: string,
+  eventId: string,
+  calendarId = 'primary'
+): Promise<void> {
+  ensureOnline('delete Google Calendar event');
+  const res = await fetch(
+    `${CALENDAR_API}/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}`,
+    {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${accessToken}` },
+    }
+  );
+  if (!res.ok && res.status !== 204 && res.status !== 410) {
+    throw new Error(await parseGoogleError(res, 'Failed to delete Google Calendar event'));
+  }
 }
 
 export function formatOrdersCountSummary(orders: SavedOrder[]): string {

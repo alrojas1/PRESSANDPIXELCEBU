@@ -1,6 +1,8 @@
 import React, { useRef, useState } from 'react';
 import { User } from 'firebase/auth';
 import {
+  Calendar,
+  CalendarPlus,
   CloudUpload,
   Download,
   ExternalLink,
@@ -16,7 +18,11 @@ import {
 import { OFFICIAL_BANNER_URL } from '../data/defaultCatalog';
 import { CatalogItem, SavedOrder, ShopProfile } from '../types/printshop';
 import { getLocalDateISO } from '../utils/formatters';
-import { DriveFileSummary } from '../utils/googleWorkspace';
+import {
+  CalendarEventSummary,
+  CalendarSummary,
+  DriveFileSummary,
+} from '../utils/googleWorkspace';
 import { ActiveSessionState, WorkspaceBackupPayload } from '../utils/storage';
 import { BrandLogoMark } from './BrandBanner';
 import { GoogleSignInButton } from './GoogleSignInButton';
@@ -32,6 +38,9 @@ interface ShopSettingsViewProps {
   authLoading: boolean;
   driveFiles: DriveFileSummary[];
   driveBusy: boolean;
+  calendars: CalendarSummary[];
+  calendarEvents: CalendarEventSummary[];
+  calendarBusy: boolean;
   lastSpreadsheetUrl: string | null;
   onUpdateShop: (next: ShopProfile) => void;
   onResetCatalogDefaults: () => void;
@@ -46,6 +55,8 @@ interface ShopSettingsViewProps {
   onTrashDriveFile: (file: DriveFileSummary) => void;
   onPickWithGooglePicker: (mode: 'backup' | 'spreadsheet' | 'all') => void;
   onCreateOrdersSheet: () => void;
+  onSyncAllOrdersToCalendar: () => void;
+  onRefreshCalendar: () => void;
 }
 
 function resizeLogoDataUrl(
@@ -97,6 +108,9 @@ export const ShopSettingsView: React.FC<ShopSettingsViewProps> = ({
   authLoading,
   driveFiles,
   driveBusy,
+  calendars,
+  calendarEvents,
+  calendarBusy,
   lastSpreadsheetUrl,
   onUpdateShop,
   onResetCatalogDefaults,
@@ -111,6 +125,8 @@ export const ShopSettingsView: React.FC<ShopSettingsViewProps> = ({
   onTrashDriveFile,
   onPickWithGooglePicker,
   onCreateOrdersSheet,
+  onSyncAllOrdersToCalendar,
+  onRefreshCalendar,
 }) => {
   const logoInputRef = useRef<HTMLInputElement>(null);
   const bannerInputRef = useRef<HTMLInputElement>(null);
@@ -455,13 +471,13 @@ export const ShopSettingsView: React.FC<ShopSettingsViewProps> = ({
           )}
         </section>
 
-        {/* Cloud Account, Google Drive, Google Sheets & Google Picker */}
+        {/* Cloud Account, Google Drive, Google Sheets & Google Calendar */}
         <section className="rounded-xl border border-slate-200 bg-white p-5">
           <h2 className="text-base font-bold text-slate-900">
-            Google Account, Drive &amp; Sheets Sync
+            Google Account, Drive, Sheets &amp; Calendar Sync
           </h2>
           <p className="mt-1 text-xs text-slate-500">
-            Sign in with Google to save your studio data to the cloud, store backups in Google Drive, or export orders to Google Sheets.
+            Sign in with Google to save your studio data to the cloud, store backups in Google Drive, export orders to Google Sheets, or schedule due dates on Google Calendar.
           </p>
 
           {!authUser ? (
@@ -505,7 +521,7 @@ export const ShopSettingsView: React.FC<ShopSettingsViewProps> = ({
                   <GoogleSignInButton
                     onClick={() => onGoogleSignIn(true)}
                     disabled={authLoading}
-                    label="Connect Drive & Sheets"
+                    label="Connect Drive, Sheets & Calendar"
                     compact
                   />
                 ) : (
@@ -532,6 +548,16 @@ export const ShopSettingsView: React.FC<ShopSettingsViewProps> = ({
 
                     <button
                       type="button"
+                      onClick={onSyncAllOrdersToCalendar}
+                      disabled={calendarBusy || orders.length === 0}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-blue-300 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-800 hover:bg-blue-100 disabled:opacity-50 cursor-pointer"
+                    >
+                      <CalendarPlus className="h-3.5 w-3.5" />
+                      <span>Sync Orders to Calendar</span>
+                    </button>
+
+                    <button
+                      type="button"
                       onClick={() => onPickWithGooglePicker('all')}
                       disabled={driveBusy}
                       className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
@@ -542,16 +568,41 @@ export const ShopSettingsView: React.FC<ShopSettingsViewProps> = ({
 
                     <button
                       type="button"
-                      onClick={onRefreshDriveFiles}
-                      disabled={driveBusy}
+                      onClick={() => {
+                        onRefreshDriveFiles();
+                        onRefreshCalendar();
+                      }}
+                      disabled={driveBusy || calendarBusy}
                       className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
                     >
-                      <RefreshCw className={`h-3.5 w-3.5 ${driveBusy ? 'animate-spin' : ''}`} />
-                      <span>Refresh Files</span>
+                      <RefreshCw
+                        className={`h-3.5 w-3.5 ${driveBusy || calendarBusy ? 'animate-spin' : ''}`}
+                      />
+                      <span>Refresh Workspace</span>
                     </button>
                   </>
                 )}
               </div>
+
+              {hasWorkspaceToken && calendars.length > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-100 bg-blue-50/50 px-3 py-2 text-xs text-slate-700">
+                  <span className="inline-flex items-center gap-1.5 font-medium">
+                    <Calendar className="h-3.5 w-3.5 text-blue-700" />
+                    <span>
+                      {calendars.length} writable calendar(s) · {calendarEvents.length} upcoming event(s) loaded
+                    </span>
+                  </span>
+                  <a
+                    href="https://calendar.google.com"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 font-semibold text-blue-700 hover:underline"
+                  >
+                    <ExternalLink className="h-3 w-3" />
+                    <span>Open Google Calendar</span>
+                  </a>
+                </div>
+              )}
 
               {lastSpreadsheetUrl && (
                 <a

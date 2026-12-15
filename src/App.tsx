@@ -54,16 +54,22 @@ import {
   resolveOrderPayments,
 } from './utils/formatters';
 import {
+  CalendarEventSummary,
+  CalendarSummary,
   createDriveBackup,
   createOrdersSpreadsheet,
+  deleteCalendarEvent,
   downloadDriveBackupJson,
   DriveFileSummary,
   getSpreadsheetMetadata,
   listDriveBackupAndSheetFiles,
+  listUpcomingCalendarEvents,
+  listUserCalendars,
   openGooglePicker,
   syncOrdersToExistingSheet,
   trashDriveFile,
   updateDriveBackup,
+  upsertOrderCalendarEvent,
 } from './utils/googleWorkspace';
 import {
   ActiveSessionState,
@@ -294,6 +300,10 @@ export default function App() {
   const [authLoading, setAuthLoading] = useState(false);
   const [driveFiles, setDriveFiles] = useState<DriveFileSummary[]>([]);
   const [driveBusy, setDriveBusy] = useState(false);
+  const [calendars, setCalendars] = useState<CalendarSummary[]>([]);
+  const [selectedCalendarId, setSelectedCalendarId] = useState<string>('primary');
+  const [calendarEvents, setCalendarEvents] = useState<CalendarEventSummary[]>([]);
+  const [calendarBusy, setCalendarBusy] = useState(false);
   const [lastSpreadsheetUrl, setLastSpreadsheetUrl] = useState<string | null>(null);
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
@@ -583,6 +593,9 @@ export default function App() {
       setAuthReady(true);
       if (!user) {
         setDriveFiles([]);
+        setCalendars([]);
+        setCalendarEvents([]);
+        setSelectedCalendarId('primary');
       }
     });
     return () => {
@@ -876,6 +889,37 @@ export default function App() {
     }
   };
 
+  const refreshCalendarData = async (
+    tokenOverride?: string | null,
+    calendarIdOverride?: string
+  ) => {
+    if (!navigator.onLine) return;
+    const token = tokenOverride ?? (await getAccessToken());
+    if (!token) return;
+    setCalendarBusy(true);
+    try {
+      const userCalendars = await listUserCalendars(token);
+      setCalendars(userCalendars);
+      const preferredId =
+        calendarIdOverride ||
+        (userCalendars.some((c) => c.id === selectedCalendarId)
+          ? selectedCalendarId
+          : userCalendars.find((c) => c.primary)?.id || userCalendars[0]?.id || 'primary');
+      setSelectedCalendarId(preferredId);
+      const events = await listUpcomingCalendarEvents(token, preferredId);
+      setCalendarEvents(events);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to load Google Calendar schedule.');
+    } finally {
+      setCalendarBusy(false);
+    }
+  };
+
+  const handleSelectCalendar = (calendarId: string) => {
+    setSelectedCalendarId(calendarId);
+    void refreshCalendarData(null, calendarId);
+  };
+
   const handleGoogleSignIn = async (forceConsent = false) => {
     if (!navigator.onLine) {
       showToast('You are currently offline. Connect to the internet to sign in with Google.');
@@ -888,6 +932,7 @@ export default function App() {
       setWorkspaceToken(accessToken);
       showToast(`Signed in as ${user.email || user.displayName || 'Google user'}.`);
       void refreshDriveFilesList(accessToken);
+      void refreshCalendarData(accessToken);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Google sign-in was cancelled or failed.');
     } finally {
@@ -900,6 +945,9 @@ export default function App() {
     setAuthUser(null);
     setWorkspaceToken(null);
     setDriveFiles([]);
+    setCalendars([]);
+    setCalendarEvents([]);
+    setSelectedCalendarId('primary');
     showToast('Signed out of Google account. Local offline data remains saved.');
   };
 
@@ -1112,6 +1160,107 @@ export default function App() {
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Google Picker failed.');
     }
+  };
+
+  const getSelectedCalendarName = () =>
+    calendars.find((c) => c.id === selectedCalendarId)?.summary || 'Primary Google Calendar';
+
+  const handleSyncOrderToCalendar = async (order: SavedOrder) => {
+    const token = await getAccessToken();
+    if (!token) {
+      await handleGoogleSignIn(true);
+      return;
+    }
+    const calName = getSelectedCalendarName();
+    setConfirmDialog({
+      title: 'Schedule Order in Google Calendar?',
+      description: `Create or update the due-date event for #${order.invoiceNumber} (${order.customer.name || 'Walk-in Client'}) in "${calName}"?`,
+      details: [
+        `Order #: ${order.invoiceNumber}`,
+        `Due Date: ${order.customer.dueDate || order.customer.orderDate}`,
+        `Fulfillment: ${order.customer.deliveryMethod}`,
+        `Calendar: ${calName}`,
+      ],
+      confirmLabel: 'Sync Event to Calendar',
+      tone: 'primary',
+      onConfirm: async () => {
+        const freshToken = await getAccessToken();
+        if (!freshToken) {
+          showToast('Google Workspace session expired. Please reconnect.');
+          return;
+        }
+        const res = await upsertOrderCalendarEvent(freshToken, order, selectedCalendarId);
+        showToast(
+          `${res.action === 'updated' ? 'Updated' : 'Added'} Google Calendar event for #${order.invoiceNumber}.`
+        );
+        await refreshCalendarData(freshToken, selectedCalendarId);
+      },
+    });
+  };
+
+  const handleSyncAllOrdersToCalendar = async () => {
+    const token = await getAccessToken();
+    if (!token) {
+      await handleGoogleSignIn(true);
+      return;
+    }
+    const activeOrders = latestSnapshotRef.current.orders.filter((o) => o.status !== 'Cancelled');
+    if (activeOrders.length === 0) {
+      showToast('No active orders to sync to Google Calendar.');
+      return;
+    }
+    const calName = getSelectedCalendarName();
+    setConfirmDialog({
+      title: 'Sync All Active Orders to Google Calendar?',
+      description: `Create or update Google Calendar due-date events for ${activeOrders.length} active order(s) in "${calName}"?`,
+      details: [
+        `Active Orders: ${activeOrders.length}`,
+        `Target Calendar: ${calName}`,
+        'Existing order events are updated in place without duplicates.',
+      ],
+      confirmLabel: 'Sync Orders to Calendar',
+      tone: 'primary',
+      onConfirm: async () => {
+        const freshToken = await getAccessToken();
+        if (!freshToken) {
+          showToast('Google Workspace session expired. Please reconnect.');
+          return;
+        }
+        let createdCount = 0;
+        let updatedCount = 0;
+        for (const order of activeOrders) {
+          const res = await upsertOrderCalendarEvent(freshToken, order, selectedCalendarId);
+          if (res.action === 'updated') updatedCount += 1;
+          else createdCount += 1;
+        }
+        showToast(
+          `Synced ${activeOrders.length} order(s) to Google Calendar (${createdCount} added, ${updatedCount} updated).`
+        );
+        await refreshCalendarData(freshToken, selectedCalendarId);
+      },
+    });
+  };
+
+  const handleDeleteCalendarEvent = (ev: CalendarEventSummary) => {
+    const calName = getSelectedCalendarName();
+    const when = ev.start?.date || ev.start?.dateTime || 'Scheduled date';
+    setConfirmDialog({
+      title: 'Delete Google Calendar Event?',
+      description: `Permanently delete "${ev.summary || 'Untitled Event'}" from "${calName}"?`,
+      details: [`Event: ${ev.summary || 'Untitled Event'}`, `When: ${when}`, `Calendar: ${calName}`],
+      confirmLabel: 'Delete Event',
+      tone: 'danger',
+      onConfirm: async () => {
+        const freshToken = await getAccessToken();
+        if (!freshToken) {
+          showToast('Google Workspace session expired. Please reconnect.');
+          return;
+        }
+        await deleteCalendarEvent(freshToken, ev.id, selectedCalendarId);
+        setCalendarEvents((prev) => prev.filter((item) => item.id !== ev.id));
+        showToast(`Deleted "${ev.summary || 'Calendar event'}" from Google Calendar.`);
+      },
+    });
   };
 
   const totals = useMemo(
@@ -2303,6 +2452,10 @@ export default function App() {
                 : null
             }
             hasWorkspaceToken={Boolean(workspaceToken)}
+            calendars={calendars}
+            selectedCalendarId={selectedCalendarId}
+            calendarEvents={calendarEvents}
+            calendarBusy={calendarBusy}
             onSaveActiveQuote={handleSaveOrder}
             onCreateOrder={handleQuickCreateOrder}
             onUpdateOrderDetails={handleUpdateOrderDetails}
@@ -2319,6 +2472,11 @@ export default function App() {
             }}
             onExportGoogleSheet={handleCreateOrdersSheet}
             onSyncPickedGoogleSheet={() => handlePickWithGooglePicker('spreadsheet')}
+            onSelectCalendar={handleSelectCalendar}
+            onRefreshCalendar={() => void refreshCalendarData()}
+            onSyncOrderToCalendar={handleSyncOrderToCalendar}
+            onSyncAllOrdersToCalendar={handleSyncAllOrdersToCalendar}
+            onDeleteCalendarEvent={handleDeleteCalendarEvent}
             onGoogleSignIn={() => handleGoogleSignIn(true)}
           />
         )}
@@ -2357,6 +2515,9 @@ export default function App() {
             authLoading={authLoading}
             driveFiles={driveFiles}
             driveBusy={driveBusy}
+            calendars={calendars}
+            calendarEvents={calendarEvents}
+            calendarBusy={calendarBusy}
             lastSpreadsheetUrl={lastSpreadsheetUrl}
             onUpdateShop={handleUpdateShopWithCloud}
             onResetCatalogDefaults={handleResetCatalogDefaults}
@@ -2371,6 +2532,8 @@ export default function App() {
             onTrashDriveFile={handleTrashDriveFile}
             onPickWithGooglePicker={handlePickWithGooglePicker}
             onCreateOrdersSheet={handleCreateOrdersSheet}
+            onSyncAllOrdersToCalendar={handleSyncAllOrdersToCalendar}
+            onRefreshCalendar={() => void refreshCalendarData()}
           />
         )}
       </main>

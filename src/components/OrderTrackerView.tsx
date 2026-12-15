@@ -1,13 +1,17 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
+  Calendar,
+  CalendarPlus,
   CheckCircle2,
   Copy,
   Download,
+  ExternalLink,
   FileSpreadsheet,
   FileText,
   FolderOpen,
   Pencil,
   Plus,
+  RefreshCw,
   Save,
   Search,
   Sheet,
@@ -32,6 +36,7 @@ import {
   getLocalDateISO,
   resolveOrderPayments,
 } from '../utils/formatters';
+import { CalendarEventSummary, CalendarSummary } from '../utils/googleWorkspace';
 import { usePersistedSectionState } from '../utils/storage';
 
 export interface UnsavedQuoteInfo {
@@ -47,6 +52,10 @@ interface OrderTrackerViewProps {
   invoicePrefix: string;
   unsavedQuoteInfo: UnsavedQuoteInfo | null;
   hasWorkspaceToken: boolean;
+  calendars: CalendarSummary[];
+  selectedCalendarId: string;
+  calendarEvents: CalendarEventSummary[];
+  calendarBusy: boolean;
   onSaveActiveQuote: () => void;
   onCreateOrder: (input: QuickOrderInput) => void;
   onUpdateOrderDetails: (orderId: string, patch: OrderDetailsPatch) => void;
@@ -60,6 +69,11 @@ interface OrderTrackerViewProps {
   onStartNewQuote: () => void;
   onExportGoogleSheet: () => void;
   onSyncPickedGoogleSheet: () => void;
+  onSelectCalendar: (calendarId: string) => void;
+  onRefreshCalendar: () => void;
+  onSyncOrderToCalendar: (order: SavedOrder) => void;
+  onSyncAllOrdersToCalendar: () => void;
+  onDeleteCalendarEvent: (ev: CalendarEventSummary) => void;
   onGoogleSignIn: () => void;
 }
 
@@ -193,6 +207,10 @@ export const OrderTrackerView: React.FC<OrderTrackerViewProps> = ({
   invoicePrefix,
   unsavedQuoteInfo,
   hasWorkspaceToken,
+  calendars,
+  selectedCalendarId,
+  calendarEvents,
+  calendarBusy,
   onSaveActiveQuote,
   onCreateOrder,
   onUpdateOrderDetails,
@@ -206,10 +224,16 @@ export const OrderTrackerView: React.FC<OrderTrackerViewProps> = ({
   onStartNewQuote,
   onExportGoogleSheet,
   onSyncPickedGoogleSheet,
+  onSelectCalendar,
+  onRefreshCalendar,
+  onSyncOrderToCalendar,
+  onSyncAllOrdersToCalendar,
+  onDeleteCalendarEvent,
   onGoogleSignIn,
 }) => {
   const [quickAddError, setQuickAddError] = useState<string | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
+  const [showCalendarPanel, setShowCalendarPanel] = useState(false);
   const [draft, setDraft] = usePersistedSectionState<OrderTrackerDraft>(
     'orders',
     DEFAULT_ORDER_TRACKER_DRAFT
@@ -639,6 +663,22 @@ export const OrderTrackerView: React.FC<OrderTrackerViewProps> = ({
                   <FolderOpen className="h-3.5 w-3.5" />
                   <span>Sync to Picked Sheet</span>
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setShowCalendarPanel((prev) => !prev)}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold whitespace-nowrap cursor-pointer ${
+                    showCalendarPanel
+                      ? 'border-blue-700 bg-blue-700 text-white hover:bg-blue-800'
+                      : 'border-blue-300 bg-blue-50 text-blue-800 hover:bg-blue-100'
+                  }`}
+                >
+                  <Calendar className="h-3.5 w-3.5" />
+                  <span>
+                    {showCalendarPanel
+                      ? 'Hide Calendar Schedule'
+                      : `Google Calendar (${calendarEvents.length})`}
+                  </span>
+                </button>
               </>
             ) : (
               <button
@@ -647,7 +687,7 @@ export const OrderTrackerView: React.FC<OrderTrackerViewProps> = ({
                 className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 whitespace-nowrap cursor-pointer"
               >
                 <Sheet className="h-3.5 w-3.5" />
-                <span>Connect Google Sheets</span>
+                <span>Connect Sheets &amp; Calendar</span>
               </button>
             )}
 
@@ -700,6 +740,121 @@ export const OrderTrackerView: React.FC<OrderTrackerViewProps> = ({
             >
               <X className="h-3.5 w-3.5" />
             </button>
+          </div>
+        )}
+
+        {/* Google Calendar Production Schedule Panel */}
+        {hasWorkspaceToken && showCalendarPanel && (
+          <div className="mb-5 rounded-xl border border-blue-200 bg-slate-50/80 p-4">
+            <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
+                  <Calendar className="h-4 w-4 text-blue-700" />
+                  <span>Google Calendar Production &amp; Delivery Schedule</span>
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Sync order due dates directly to Google Calendar or remove outdated events.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {calendars.length > 0 && (
+                  <select
+                    aria-label="Select target Google Calendar"
+                    value={selectedCalendarId}
+                    onChange={(e) => onSelectCalendar(e.target.value)}
+                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 focus:border-blue-600 focus:outline-none"
+                  >
+                    {calendars.map((cal) => (
+                      <option key={cal.id} value={cal.id}>
+                        {cal.summary}
+                        {cal.primary ? ' (Primary)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <button
+                  type="button"
+                  onClick={onSyncAllOrdersToCalendar}
+                  disabled={calendarBusy || orders.length === 0}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-800 disabled:opacity-50 cursor-pointer"
+                >
+                  <CalendarPlus className="h-3.5 w-3.5" />
+                  <span>Sync Active Due Dates</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onRefreshCalendar}
+                  disabled={calendarBusy}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50 cursor-pointer"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${calendarBusy ? 'animate-spin' : ''}`} />
+                  <span>Refresh</span>
+                </button>
+              </div>
+            </div>
+
+            {calendarEvents.length === 0 ? (
+              <div className="rounded-lg border border-dashed border-slate-200 bg-white px-4 py-5 text-center text-xs text-slate-500">
+                {calendarBusy
+                  ? 'Loading Google Calendar events...'
+                  : 'No upcoming events found from the last 7 days onward. Click "Sync Active Due Dates" or "Cal" on any order to add due dates.'}
+              </div>
+            ) : (
+              <div className="max-h-56 space-y-1.5 overflow-y-auto">
+                {calendarEvents.map((ev) => {
+                  const rawDate = ev.start?.date || ev.start?.dateTime?.slice(0, 10) || '';
+                  const isOrderEvent = Boolean(ev.extendedProperties?.private?.ppcOrderId);
+                  return (
+                    <div
+                      key={ev.id}
+                      className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-[11px] font-bold text-blue-700 tabular-nums">
+                            {rawDate ? formatCompactDate(rawDate) : 'Scheduled'}
+                          </span>
+                          <span className="truncate font-semibold text-slate-900">
+                            {ev.summary || '(No title)'}
+                          </span>
+                          {isOrderEvent && (
+                            <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700">
+                              Order Due
+                            </span>
+                          )}
+                        </div>
+                        {ev.location && (
+                          <div className="mt-0.5 truncate text-[11px] text-slate-500">
+                            {ev.location}
+                          </div>
+                        )}
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1">
+                        {ev.htmlLink && (
+                          <a
+                            href={ev.htmlLink}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-label={`Open ${ev.summary} in Google Calendar`}
+                            className="rounded border border-slate-200 bg-white p-1 text-slate-600 hover:bg-slate-100"
+                          >
+                            <ExternalLink className="h-3.5 w-3.5" />
+                          </a>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => onDeleteCalendarEvent(ev)}
+                          aria-label={`Delete ${ev.summary || 'event'} from Google Calendar`}
+                          className="rounded border border-slate-200 bg-white p-1 text-red-600 hover:bg-red-50 cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
 
@@ -1427,6 +1582,16 @@ export const OrderTrackerView: React.FC<OrderTrackerViewProps> = ({
                           >
                             <FolderOpen className="h-3.5 w-3.5" />
                             <span>Load</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            title="Schedule or Update Due Date in Google Calendar"
+                            onClick={() => onSyncOrderToCalendar(order)}
+                            className="inline-flex items-center gap-1 rounded border border-blue-200 bg-blue-50 px-2 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-100 cursor-pointer"
+                          >
+                            <CalendarPlus className="h-3.5 w-3.5" />
+                            <span>Cal</span>
                           </button>
 
                           <button
