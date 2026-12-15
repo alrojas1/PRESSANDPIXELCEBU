@@ -6,7 +6,15 @@ import {
   signInWithPopup,
   User,
 } from 'firebase/auth';
-import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
+import {
+  doc,
+  type Firestore,
+  getDocFromServer,
+  getFirestore,
+  initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+} from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 export const WORKSPACE_SCOPES = [
@@ -50,7 +58,24 @@ const firestoreDatabaseId =
   (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId ||
   'ai-studio-presspixelcebu-92bfdf60-a0e1-423a-bfb3-0afd0071d816';
 
-export const db = getFirestore(app, firestoreDatabaseId);
+function createFirestoreDb(): Firestore {
+  try {
+    return initializeFirestore(
+      app,
+      {
+        experimentalForceLongPolling: true,
+        localCache: persistentLocalCache({
+          tabManager: persistentMultipleTabManager(),
+        }),
+      },
+      firestoreDatabaseId
+    );
+  } catch {
+    return getFirestore(app, firestoreDatabaseId);
+  }
+}
+
+export const db: Firestore = createFirestoreDb();
 export const auth = getAuth(app);
 
 const provider = new GoogleAuthProvider();
@@ -76,14 +101,59 @@ export function subscribeAccessToken(listener: (token: string | null) => void): 
   };
 }
 
-export async function testConnection(): Promise<void> {
+export function isFirestoreOfflineError(error: unknown): boolean {
+  if (!error) return false;
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code)
+      : '';
+  if (code === 'unavailable') return true;
+  const rawMessage = error instanceof Error ? error.message : String(error);
+  const lower = rawMessage.toLowerCase();
+  return (
+    lower.includes('the client is offline') ||
+    lower.includes('could not reach cloud firestore backend') ||
+    lower.includes('code=unavailable') ||
+    lower.includes('[unavailable]') ||
+    lower.includes('network-request-failed')
+  );
+}
+
+let pendingConnectionTest: Promise<boolean> | null = null;
+
+async function runConnectionCheck(): Promise<boolean> {
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
+    return true;
   } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
+    const code =
+      typeof error === 'object' && error !== null && 'code' in error
+        ? String((error as { code?: unknown }).code)
+        : '';
+    const message = error instanceof Error ? error.message : String(error);
+    // Security rule denial on the probe path confirms the Cloud Firestore backend is reachable.
+    if (code === 'permission-denied' || /missing or insufficient permissions/i.test(message)) {
+      return true;
     }
+    if (isFirestoreOfflineError(error) || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+      console.warn('Cloud Firestore backend currently unreachable; operating in offline-first mode.');
+      return false;
+    }
+    console.error('Please check your Firebase configuration.', error);
+    return false;
   }
+}
+
+export async function testConnection(forceRefresh = false): Promise<boolean> {
+  if (forceRefresh && typeof navigator !== 'undefined' && !navigator.onLine) {
+    return false;
+  }
+  if (!pendingConnectionTest || forceRefresh) {
+    pendingConnectionTest = runConnectionCheck().finally(() => {
+      pendingConnectionTest = null;
+    });
+  }
+  return pendingConnectionTest;
 }
 
 void testConnection();
@@ -136,7 +206,11 @@ export function handleFirestoreError(
     operationType,
     path,
   };
-  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  if (isFirestoreOfflineError(error)) {
+    console.warn('Firestore Offline Notice: ', JSON.stringify(errInfo));
+  } else {
+    console.error('Firestore Error: ', JSON.stringify(errInfo));
+  }
   throw new Error(JSON.stringify(errInfo));
 }
 

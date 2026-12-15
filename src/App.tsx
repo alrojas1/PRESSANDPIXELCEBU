@@ -22,8 +22,10 @@ import {
   getAccessToken,
   googleSignIn,
   initAuth,
+  isFirestoreOfflineError,
   logout,
   subscribeAccessToken,
+  testConnection,
 } from './lib/firebase';
 import {
   ActiveTab,
@@ -609,6 +611,27 @@ export default function App() {
     if (!authReady || !authUser || !authUser.emailVerified) return;
     let cancelled = false;
     let unsubscribeOrders: (() => void) | undefined;
+    let bootstrapRetryTimer: number | null = null;
+    let bootstrapAttempts = 0;
+
+    const clearBootstrapRetry = () => {
+      if (bootstrapRetryTimer !== null) {
+        window.clearTimeout(bootstrapRetryTimer);
+        bootstrapRetryTimer = null;
+      }
+    };
+
+    const scheduleBootstrapRetry = () => {
+      if (cancelled || bootstrapRetryTimer !== null || unsubscribeOrders) return;
+      const delayMs = Math.min(60000, 15000 * Math.pow(2, Math.min(bootstrapAttempts, 2)));
+      bootstrapAttempts += 1;
+      bootstrapRetryTimer = window.setTimeout(() => {
+        bootstrapRetryTimer = null;
+        if (!cancelled && !unsubscribeOrders && navigator.onLine) {
+          void bootstrapCloud(true);
+        }
+      }, delayMs);
+    };
 
     const getDeletedIdSet = () => new Set(getPendingDeletedOrderIds());
 
@@ -689,9 +712,15 @@ export default function App() {
       }
     };
 
-    const bootstrapCloud = async () => {
-      if (!navigator.onLine) return;
+    const bootstrapCloud = async (forceReachabilityCheck = false) => {
+      if (!navigator.onLine || cancelled) return;
       try {
+        const reachable = await testConnection(forceReachabilityCheck);
+        if (!reachable || cancelled) {
+          scheduleBootstrapRetry();
+          return;
+        }
+
         await ensureUserAccountDoc(authUser);
         await flushPendingOrderDeletions(authUser.uid);
         const snap = await fetchCloudWorkspaceSnapshot(authUser.uid);
@@ -765,6 +794,8 @@ export default function App() {
         }
 
         await pushPendingLocalChangesToCloud(snap);
+        clearBootstrapRetry();
+        bootstrapAttempts = 0;
 
         unsubscribeOrders = subscribeCloudOrders(
           authUser.uid,
@@ -782,26 +813,37 @@ export default function App() {
             }
           },
           (err) => {
-            console.error('Firestore live orders listener error:', err);
+            if (isFirestoreOfflineError(err)) {
+              console.warn('Firestore live orders listener paused while offline.');
+            } else {
+              console.error('Firestore live orders listener error:', err);
+            }
           }
         );
       } catch (err) {
-        console.error('Cloud bootstrap error:', err);
+        if (isFirestoreOfflineError(err)) {
+          console.warn('Cloud bootstrap deferred while offline; local workspace data preserved.');
+          scheduleBootstrapRetry();
+        } else {
+          console.error('Cloud bootstrap error:', err);
+        }
       }
     };
 
     const handleOnlineReconnect = () => {
+      clearBootstrapRetry();
       if (!unsubscribeOrders) {
-        void bootstrapCloud();
+        void bootstrapCloud(true);
       } else {
-        void pushPendingLocalChangesToCloud();
+        void pushPendingLocalChangesToCloud().catch(() => {});
       }
     };
 
     window.addEventListener('online', handleOnlineReconnect);
-    void bootstrapCloud();
+    void bootstrapCloud(false);
     return () => {
       cancelled = true;
+      clearBootstrapRetry();
       window.removeEventListener('online', handleOnlineReconnect);
       if (unsubscribeOrders) unsubscribeOrders();
     };
@@ -965,6 +1007,13 @@ export default function App() {
       return;
     }
     try {
+      const reachable = await testConnection(true);
+      if (!reachable) {
+        showToast(
+          'Cloud Firestore backend is temporarily unreachable. Your data is saved locally and will sync when reconnected.'
+        );
+        return;
+      }
       await ensureUserAccountDoc(authUser);
       for (const delId of getPendingDeletedOrderIds()) {
         await deleteOrderFromCloud(authUser.uid, delId);
@@ -990,7 +1039,13 @@ export default function App() {
         `Synced ${allOrders.length} order(s), ${modifiedCatalog.length} catalog item(s) & studio settings to Firestore.`
       );
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Cloud sync failed.');
+      if (isFirestoreOfflineError(err)) {
+        showToast(
+          'Cloud Firestore backend is temporarily unreachable. All changes are safely saved locally.'
+        );
+      } else {
+        showToast(err instanceof Error ? err.message : 'Cloud sync failed.');
+      }
     }
   };
 
