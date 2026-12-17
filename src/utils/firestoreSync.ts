@@ -13,8 +13,12 @@ import {
   Unsubscribe,
   where,
 } from 'firebase/firestore';
-import { INITIAL_PRODUCTS, PRODUCT_CATEGORIES } from '../data/defaultCatalog';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import {
+  INITIAL_PRODUCTS,
+  normalizeShopProfile,
+  PRODUCT_CATEGORIES,
+} from '../data/defaultCatalog';
+import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
 import {
   CatalogItem,
   CustomerDetails,
@@ -26,7 +30,38 @@ import {
   ShopProfile,
 } from '../types/printshop';
 
-const createdAtCache = new Map<string, unknown>();
+export const SHARED_STUDIO_ID = 'press-pixel-cebu';
+export const STUDIO_MEMBER_EMAILS = [
+  'alrothegreat@gmail.com',
+  'pressandpixelcebu@gmail.com',
+  'rojas.bakeshop@gmail.com',
+] as const;
+
+export function isStudioMemberEmail(email?: string | null): boolean {
+  if (!email) return false;
+  return (STUDIO_MEMBER_EMAILS as readonly string[]).includes(email.trim().toLowerCase());
+}
+
+const docMetaCache = new Map<string, { createdAt: unknown; ownerId: string }>();
+
+function getWorkspaceTarget(uid: string): {
+  isSharedStudio: boolean;
+  rootCol: 'studios' | 'users';
+  rootId: string;
+} {
+  if (isStudioMemberEmail(auth.currentUser?.email)) {
+    return {
+      isSharedStudio: true,
+      rootCol: 'studios',
+      rootId: SHARED_STUDIO_ID,
+    };
+  }
+  return {
+    isSharedStudio: false,
+    rootCol: 'users',
+    rootId: uid,
+  };
+}
 
 const ALLOWED_STATUSES: OrderStatus[] = [
   'Quoted (Pending DP)',
@@ -73,7 +108,14 @@ function clampMapKeys<T>(
   return out;
 }
 
+export function hasActiveVerifiedSession(expectedUid: string): boolean {
+  const current = auth.currentUser;
+  if (!current || !current.emailVerified) return false;
+  return sanitizeFirestoreId(current.uid) === sanitizeFirestoreId(expectedUid);
+}
+
 export async function ensureUserAccountDoc(user: User): Promise<void> {
+  if (!hasActiveVerifiedSession(user.uid)) return;
   const uid = sanitizeFirestoreId(user.uid);
   const path = `users/${uid}`;
   const ref = doc(db, 'users', uid);
@@ -82,7 +124,7 @@ export async function ensureUserAccountDoc(user: User): Promise<void> {
     const snap = await getDoc(ref);
     if (snap.exists()) {
       const existing = snap.data();
-      createdAtCache.set(path, existing.createdAt);
+      docMetaCache.set(path, { createdAt: existing.createdAt, ownerId: uid });
       await setDoc(ref, {
         uid,
         email: clampString(user.email, 256, ''),
@@ -100,7 +142,28 @@ export async function ensureUserAccountDoc(user: User): Promise<void> {
       });
     }
   } catch (error) {
+    if (!hasActiveVerifiedSession(user.uid)) return;
     handleFirestoreError(error, OperationType.WRITE, path);
+  }
+
+  if (isStudioMemberEmail(user.email) && hasActiveVerifiedSession(user.uid)) {
+    const studioPath = `studios/${SHARED_STUDIO_ID}`;
+    const studioRef = doc(db, 'studios', SHARED_STUDIO_ID);
+    try {
+      const studioSnap = await getDoc(studioRef);
+      if (!studioSnap.exists()) {
+        await setDoc(studioRef, {
+          id: SHARED_STUDIO_ID,
+          name: 'PRESS & PIXEL CEBU',
+          createdByUid: uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+    } catch (error) {
+      if (!hasActiveVerifiedSession(user.uid)) return;
+      handleFirestoreError(error, OperationType.WRITE, studioPath);
+    }
   }
 }
 
@@ -108,23 +171,30 @@ export async function pushShopProfileToCloud(
   rawUid: string,
   shop: ShopProfile
 ): Promise<void> {
+  if (!hasActiveVerifiedSession(rawUid)) return;
   const uid = sanitizeFirestoreId(rawUid);
-  const path = `users/${uid}/private/shopProfile`;
-  const ref = doc(db, 'users', uid, 'private', 'shopProfile');
+  const target = getWorkspaceTarget(uid);
+  const path = `${target.rootCol}/${target.rootId}/private/shopProfile`;
+  const ref = doc(db, target.rootCol, target.rootId, 'private', 'shopProfile');
 
   try {
-    let createdAt = createdAtCache.get(path);
-    if (!createdAt) {
+    let meta = docMetaCache.get(path);
+    if (!meta) {
       const existingSnap = await getDoc(ref);
       if (existingSnap.exists()) {
-        createdAt = existingSnap.data().createdAt;
-        createdAtCache.set(path, createdAt);
+        const d = existingSnap.data();
+        meta = {
+          createdAt: d.createdAt,
+          ownerId: typeof d.ownerId === 'string' ? d.ownerId : uid,
+        };
+        docMetaCache.set(path, meta);
       }
     }
 
     await setDoc(ref, {
-      ownerId: uid,
-      businessName: clampString(shop.businessName.trim() || 'PRESS & PIXEL', 120),
+      ownerId: meta?.ownerId ?? uid,
+      ...(target.isSharedStudio ? { studioId: SHARED_STUDIO_ID } : {}),
+      businessName: clampString((shop.businessName || '').trim() || 'PRESS & PIXEL', 120),
       subBrand: clampString(shop.subBrand, 120),
       tagline: clampString(shop.tagline, 200),
       address: clampString(shop.address, 240),
@@ -134,12 +204,13 @@ export async function pushShopProfileToCloud(
       gcashNumber: clampString(shop.gcashNumber, 120),
       mayaNumber: clampString(shop.mayaNumber, 120),
       leadTimeNote: clampString(shop.leadTimeNote, 240),
-      invoicePrefix: clampString(shop.invoicePrefix.trim() || 'PP', 24),
+      invoicePrefix: clampString((shop.invoicePrefix || '').trim() || 'PP', 24),
       clientUpdatedAt: clampString(new Date().toISOString(), 64),
-      createdAt: createdAt ?? serverTimestamp(),
+      createdAt: meta?.createdAt ?? serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
+    if (!hasActiveVerifiedSession(rawUid)) return;
     handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
@@ -148,10 +219,12 @@ export async function pushOrderToCloud(
   rawUid: string,
   order: SavedOrder
 ): Promise<void> {
+  if (!hasActiveVerifiedSession(rawUid)) return;
   const uid = sanitizeFirestoreId(rawUid);
+  const target = getWorkspaceTarget(uid);
   const orderId = sanitizeFirestoreId(order.id, `ord-${Date.now()}`);
-  const path = `users/${uid}/orders/${orderId}`;
-  const ref = doc(db, 'users', uid, 'orders', orderId);
+  const path = `${target.rootCol}/${target.rootId}/orders/${orderId}`;
+  const ref = doc(db, target.rootCol, target.rootId, 'orders', orderId);
 
   const deliveryMethod = ALLOWED_DELIVERY.includes(order.customer.deliveryMethod)
     ? order.customer.deliveryMethod
@@ -207,17 +280,22 @@ export async function pushOrderToCloud(
   };
 
   try {
-    let createdAt = createdAtCache.get(path);
-    if (!createdAt) {
+    let meta = docMetaCache.get(path);
+    if (!meta) {
       const existingSnap = await getDoc(ref);
       if (existingSnap.exists()) {
-        createdAt = existingSnap.data().createdAt;
-        createdAtCache.set(path, createdAt);
+        const d = existingSnap.data();
+        meta = {
+          createdAt: d.createdAt,
+          ownerId: typeof d.ownerId === 'string' ? d.ownerId : uid,
+        };
+        docMetaCache.set(path, meta);
       }
     }
 
     await setDoc(ref, {
-      ownerId: uid,
+      ownerId: meta?.ownerId ?? uid,
+      ...(target.isSharedStudio ? { studioId: SHARED_STUDIO_ID } : {}),
       id: orderId,
       invoiceNumber: clampString(order.invoiceNumber.trim() || orderId, 64),
       documentType: order.documentType === 'Sales Invoice' ? 'Sales Invoice' : 'Quotation',
@@ -238,22 +316,29 @@ export async function pushOrderToCloud(
       status,
       clientCreatedAt: clampString(order.createdAt || new Date().toISOString(), 64),
       clientUpdatedAt: clampString(order.updatedAt || new Date().toISOString(), 64),
-      createdAt: createdAt ?? serverTimestamp(),
+      createdAt: meta?.createdAt ?? serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
+    if (!hasActiveVerifiedSession(rawUid)) return;
     handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
 
 export async function deleteOrderFromCloud(rawUid: string, rawOrderId: string): Promise<void> {
+  if (!hasActiveVerifiedSession(rawUid)) return;
   const uid = sanitizeFirestoreId(rawUid);
+  const target = getWorkspaceTarget(uid);
   const orderId = sanitizeFirestoreId(rawOrderId);
-  const path = `users/${uid}/orders/${orderId}`;
+  const path = `${target.rootCol}/${target.rootId}/orders/${orderId}`;
   try {
-    await deleteDoc(doc(db, 'users', uid, 'orders', orderId));
-    createdAtCache.delete(path);
+    await deleteDoc(doc(db, target.rootCol, target.rootId, 'orders', orderId));
+    docMetaCache.delete(path);
+    if (target.isSharedStudio) {
+      await deleteDoc(doc(db, 'users', uid, 'orders', orderId)).catch(() => {});
+    }
   } catch (error) {
+    if (!hasActiveVerifiedSession(rawUid)) return;
     handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
@@ -262,23 +347,30 @@ export async function pushCatalogItemToCloud(
   rawUid: string,
   item: CatalogItem
 ): Promise<void> {
+  if (!hasActiveVerifiedSession(rawUid)) return;
   const uid = sanitizeFirestoreId(rawUid);
+  const target = getWorkspaceTarget(uid);
   const itemId = sanitizeFirestoreId(item.id, `item-${Date.now()}`);
-  const path = `users/${uid}/catalog/${itemId}`;
-  const ref = doc(db, 'users', uid, 'catalog', itemId);
+  const path = `${target.rootCol}/${target.rootId}/catalog/${itemId}`;
+  const ref = doc(db, target.rootCol, target.rootId, 'catalog', itemId);
 
   try {
-    let createdAt = createdAtCache.get(path);
-    if (!createdAt) {
+    let meta = docMetaCache.get(path);
+    if (!meta) {
       const existingSnap = await getDoc(ref);
       if (existingSnap.exists()) {
-        createdAt = existingSnap.data().createdAt;
-        createdAtCache.set(path, createdAt);
+        const d = existingSnap.data();
+        meta = {
+          createdAt: d.createdAt,
+          ownerId: typeof d.ownerId === 'string' ? d.ownerId : uid,
+        };
+        docMetaCache.set(path, meta);
       }
     }
 
     await setDoc(ref, {
-      ownerId: uid,
+      ownerId: meta?.ownerId ?? uid,
+      ...(target.isSharedStudio ? { studioId: SHARED_STUDIO_ID } : {}),
       id: itemId,
       name: clampString(item.name.trim() || 'Print Product', 160),
       category: clampString(item.category || 'Custom', 64),
@@ -308,22 +400,29 @@ export async function pushCatalogItemToCloud(
         typeof item.resellerMinFloor === 'number' ? Math.max(0, item.resellerMinFloor) : null,
       mandatoryMsrp:
         typeof item.mandatoryMsrp === 'number' ? Math.max(0, item.mandatoryMsrp) : null,
-      createdAt: createdAt ?? serverTimestamp(),
+      createdAt: meta?.createdAt ?? serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
+    if (!hasActiveVerifiedSession(rawUid)) return;
     handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
 
 export async function deleteCatalogItemFromCloud(rawUid: string, rawItemId: string): Promise<void> {
+  if (!hasActiveVerifiedSession(rawUid)) return;
   const uid = sanitizeFirestoreId(rawUid);
+  const target = getWorkspaceTarget(uid);
   const itemId = sanitizeFirestoreId(rawItemId);
-  const path = `users/${uid}/catalog/${itemId}`;
+  const path = `${target.rootCol}/${target.rootId}/catalog/${itemId}`;
   try {
-    await deleteDoc(doc(db, 'users', uid, 'catalog', itemId));
-    createdAtCache.delete(path);
+    await deleteDoc(doc(db, target.rootCol, target.rootId, 'catalog', itemId));
+    docMetaCache.delete(path);
+    if (target.isSharedStudio) {
+      await deleteDoc(doc(db, 'users', uid, 'catalog', itemId)).catch(() => {});
+    }
   } catch (error) {
+    if (!hasActiveVerifiedSession(rawUid)) return;
     handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
@@ -332,8 +431,8 @@ function hydrateSavedOrderFromFirestore(
   data: Record<string, any>,
   docPath: string
 ): SavedOrder {
-  if (data.createdAt) {
-    createdAtCache.set(docPath, data.createdAt);
+  if (data.createdAt && typeof data.ownerId === 'string') {
+    docMetaCache.set(docPath, { createdAt: data.createdAt, ownerId: data.ownerId });
   }
   const defaultCatalogMap = new Map(INITIAL_PRODUCTS.map((p) => [p.id, p]));
   const rawLines = Array.isArray(data.lineItems) ? data.lineItems : [];
@@ -466,6 +565,61 @@ function hydrateSavedOrderFromFirestore(
   };
 }
 
+function extractCatalogOverride(
+  data: Record<string, any>,
+  docPath: string
+): Partial<CatalogItem> {
+  if (data.createdAt && typeof data.ownerId === 'string') {
+    docMetaCache.set(docPath, { createdAt: data.createdAt, ownerId: data.ownerId });
+  }
+  return {
+    id: data.id,
+    ...(typeof data.name === 'string' ? { name: data.name } : {}),
+    ...(typeof data.category === 'string' &&
+    PRODUCT_CATEGORIES.includes(data.category as ProductCategory)
+      ? { category: data.category as ProductCategory }
+      : {}),
+    ...(typeof data.unitLabel === 'string' ? { unitLabel: data.unitLabel } : {}),
+    ...(typeof data.cost === 'number' && Number.isFinite(data.cost) ? { cost: data.cost } : {}),
+    ...(typeof data.blankCost === 'number' && Number.isFinite(data.blankCost)
+      ? { blankCost: data.blankCost }
+      : {}),
+    ...(typeof data.defaultQty === 'number' ? { defaultQty: data.defaultQty } : {}),
+    ...(data.manualPrice === null || typeof data.manualPrice === 'number'
+      ? { manualPrice: data.manualPrice }
+      : {}),
+    ...(typeof data.stockQty === 'number' ? { stockQty: data.stockQty } : {}),
+    ...(typeof data.lowStockThreshold === 'number'
+      ? { lowStockThreshold: data.lowStockThreshold }
+      : {}),
+    ...(typeof data.soldCount === 'number' ? { soldCount: data.soldCount } : {}),
+    ...(typeof data.isCustom === 'boolean' ? { isCustom: data.isCustom } : {}),
+    ...(typeof data.masterSection === 'string' &&
+    ALLOWED_MASTER_SECTIONS.includes(data.masterSection as MasterSectionId)
+      ? { masterSection: data.masterSection as MasterSectionId }
+      : {}),
+    ...(typeof data.directRetail === 'number' ? { directRetail: data.directRetail } : {}),
+    ...(typeof data.directMinFloor === 'number'
+      ? { directMinFloor: data.directMinFloor }
+      : {}),
+    ...(typeof data.resellerBuy1_9 === 'number'
+      ? { resellerBuy1_9: data.resellerBuy1_9 }
+      : {}),
+    ...(typeof data.resellerBuy10_50 === 'number'
+      ? { resellerBuy10_50: data.resellerBuy10_50 }
+      : {}),
+    ...(typeof data.resellerBuy51Plus === 'number'
+      ? { resellerBuy51Plus: data.resellerBuy51Plus }
+      : {}),
+    ...(typeof data.resellerMinFloor === 'number'
+      ? { resellerMinFloor: data.resellerMinFloor }
+      : {}),
+    ...(typeof data.mandatoryMsrp === 'number'
+      ? { mandatoryMsrp: data.mandatoryMsrp }
+      : {}),
+  };
+}
+
 export async function fetchCloudWorkspaceSnapshot(rawUid: string): Promise<{
   shopPatch: Partial<ShopProfile> | null;
   shopClientUpdatedAt: string | null;
@@ -473,21 +627,32 @@ export async function fetchCloudWorkspaceSnapshot(rawUid: string): Promise<{
   catalogOverrides: Partial<CatalogItem>[];
 }> {
   const uid = sanitizeFirestoreId(rawUid);
-  const shopPath = `users/${uid}/private/shopProfile`;
-  const ordersPath = `users/${uid}/orders`;
-  const catalogPath = `users/${uid}/catalog`;
+  const target = getWorkspaceTarget(uid);
+  const filterField = target.isSharedStudio ? 'studioId' : 'ownerId';
+  const shopPath = `${target.rootCol}/${target.rootId}/private/shopProfile`;
+  const ordersPath = `${target.rootCol}/${target.rootId}/orders`;
+  const catalogPath = `${target.rootCol}/${target.rootId}/catalog`;
 
   let shopPatch: Partial<ShopProfile> | null = null;
   let shopClientUpdatedAt: string | null = null;
+  const orders: SavedOrder[] = [];
+  const catalogOverrides: Partial<CatalogItem>[] = [];
+
+  if (!hasActiveVerifiedSession(rawUid)) {
+    return { shopPatch, shopClientUpdatedAt, orders, catalogOverrides };
+  }
+
   try {
-    const shopSnap = await getDoc(doc(db, 'users', uid, 'private', 'shopProfile'));
+    const shopSnap = await getDoc(doc(db, target.rootCol, target.rootId, 'private', 'shopProfile'));
     if (shopSnap.exists()) {
       const d = shopSnap.data();
-      if (d.createdAt) createdAtCache.set(shopPath, d.createdAt);
+      if (d.createdAt && typeof d.ownerId === 'string') {
+        docMetaCache.set(shopPath, { createdAt: d.createdAt, ownerId: d.ownerId });
+      }
       if (typeof d.clientUpdatedAt === 'string') {
         shopClientUpdatedAt = d.clientUpdatedAt;
       }
-      shopPatch = {
+      shopPatch = normalizeShopProfile({
         businessName: d.businessName,
         subBrand: d.subBrand,
         tagline: d.tagline,
@@ -499,89 +664,156 @@ export async function fetchCloudWorkspaceSnapshot(rawUid: string): Promise<{
         mayaNumber: d.mayaNumber,
         leadTimeNote: d.leadTimeNote,
         invoicePrefix: d.invoicePrefix,
-      };
-    }
-  } catch (error) {
-    handleFirestoreError(error, OperationType.GET, shopPath);
-  }
-
-  const orders: SavedOrder[] = [];
-  try {
-    const q = query(
-      collection(db, 'users', uid, 'orders'),
-      where('ownerId', '==', uid),
-      limit(200)
-    );
-    const snap = await getDocs(q);
-    for (const d of snap.docs) {
-      orders.push(hydrateSavedOrderFromFirestore(d.data(), `users/${uid}/orders/${d.id}`));
-    }
-  } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, ordersPath);
-  }
-
-  const catalogOverrides: Partial<CatalogItem>[] = [];
-  try {
-    const q = query(
-      collection(db, 'users', uid, 'catalog'),
-      where('ownerId', '==', uid),
-      limit(200)
-    );
-    const snap = await getDocs(q);
-    for (const d of snap.docs) {
-      const data = d.data();
-      if (data.createdAt) {
-        createdAtCache.set(`users/${uid}/catalog/${d.id}`, data.createdAt);
-      }
-      catalogOverrides.push({
-        id: data.id,
-        ...(typeof data.name === 'string' ? { name: data.name } : {}),
-        ...(typeof data.category === 'string' &&
-        PRODUCT_CATEGORIES.includes(data.category as ProductCategory)
-          ? { category: data.category as ProductCategory }
-          : {}),
-        ...(typeof data.unitLabel === 'string' ? { unitLabel: data.unitLabel } : {}),
-        ...(typeof data.cost === 'number' && Number.isFinite(data.cost) ? { cost: data.cost } : {}),
-        ...(typeof data.blankCost === 'number' && Number.isFinite(data.blankCost)
-          ? { blankCost: data.blankCost }
-          : {}),
-        ...(typeof data.defaultQty === 'number' ? { defaultQty: data.defaultQty } : {}),
-        ...(data.manualPrice === null || typeof data.manualPrice === 'number'
-          ? { manualPrice: data.manualPrice }
-          : {}),
-        ...(typeof data.stockQty === 'number' ? { stockQty: data.stockQty } : {}),
-        ...(typeof data.lowStockThreshold === 'number'
-          ? { lowStockThreshold: data.lowStockThreshold }
-          : {}),
-        ...(typeof data.soldCount === 'number' ? { soldCount: data.soldCount } : {}),
-        ...(typeof data.isCustom === 'boolean' ? { isCustom: data.isCustom } : {}),
-        ...(typeof data.masterSection === 'string' &&
-        ALLOWED_MASTER_SECTIONS.includes(data.masterSection as MasterSectionId)
-          ? { masterSection: data.masterSection as MasterSectionId }
-          : {}),
-        ...(typeof data.directRetail === 'number' ? { directRetail: data.directRetail } : {}),
-        ...(typeof data.directMinFloor === 'number'
-          ? { directMinFloor: data.directMinFloor }
-          : {}),
-        ...(typeof data.resellerBuy1_9 === 'number'
-          ? { resellerBuy1_9: data.resellerBuy1_9 }
-          : {}),
-        ...(typeof data.resellerBuy10_50 === 'number'
-          ? { resellerBuy10_50: data.resellerBuy10_50 }
-          : {}),
-        ...(typeof data.resellerBuy51Plus === 'number'
-          ? { resellerBuy51Plus: data.resellerBuy51Plus }
-          : {}),
-        ...(typeof data.resellerMinFloor === 'number'
-          ? { resellerMinFloor: data.resellerMinFloor }
-          : {}),
-        ...(typeof data.mandatoryMsrp === 'number'
-          ? { mandatoryMsrp: data.mandatoryMsrp }
-          : {}),
       });
     }
   } catch (error) {
+    if (!hasActiveVerifiedSession(rawUid)) {
+      return { shopPatch, shopClientUpdatedAt, orders, catalogOverrides };
+    }
+    handleFirestoreError(error, OperationType.GET, shopPath);
+  }
+
+  if (!hasActiveVerifiedSession(rawUid)) {
+    return { shopPatch, shopClientUpdatedAt, orders, catalogOverrides };
+  }
+
+  try {
+    const q = query(
+      collection(db, target.rootCol, target.rootId, 'orders'),
+      where(filterField, '==', target.rootId),
+      limit(200)
+    );
+    const snap = await getDocs(q);
+    for (const d of snap.docs) {
+      orders.push(
+        hydrateSavedOrderFromFirestore(
+          d.data(),
+          `${target.rootCol}/${target.rootId}/orders/${d.id}`
+        )
+      );
+    }
+  } catch (error) {
+    if (!hasActiveVerifiedSession(rawUid)) {
+      return { shopPatch, shopClientUpdatedAt, orders, catalogOverrides };
+    }
+    handleFirestoreError(error, OperationType.LIST, ordersPath);
+  }
+
+  if (!hasActiveVerifiedSession(rawUid)) {
+    return { shopPatch, shopClientUpdatedAt, orders, catalogOverrides };
+  }
+
+  try {
+    const q = query(
+      collection(db, target.rootCol, target.rootId, 'catalog'),
+      where(filterField, '==', target.rootId),
+      limit(200)
+    );
+    const snap = await getDocs(q);
+    for (const d of snap.docs) {
+      catalogOverrides.push(
+        extractCatalogOverride(
+          d.data(),
+          `${target.rootCol}/${target.rootId}/catalog/${d.id}`
+        )
+      );
+    }
+  } catch (error) {
+    if (!hasActiveVerifiedSession(rawUid)) {
+      return { shopPatch, shopClientUpdatedAt, orders, catalogOverrides };
+    }
     handleFirestoreError(error, OperationType.LIST, catalogPath);
+  }
+
+  // One-time non-destructive migration from user's legacy /users/{uid} workspace into /studios/press-pixel-cebu
+  const migrationFlagKey = `ppc_studio_migrated_${uid}`;
+  const alreadyMigrated =
+    typeof localStorage !== 'undefined' && localStorage.getItem(migrationFlagKey) === '1';
+
+  if (target.isSharedStudio && !alreadyMigrated && hasActiveVerifiedSession(rawUid)) {
+    try {
+      if (!shopPatch) {
+        const legacyShopSnap = await getDoc(doc(db, 'users', uid, 'private', 'shopProfile')).catch(
+          () => null
+        );
+        if (legacyShopSnap?.exists()) {
+          const d = legacyShopSnap.data();
+          if (typeof d.clientUpdatedAt === 'string') {
+            shopClientUpdatedAt = d.clientUpdatedAt;
+          }
+          shopPatch = normalizeShopProfile({
+            businessName: d.businessName,
+            subBrand: d.subBrand,
+            tagline: d.tagline,
+            address: d.address,
+            phone: d.phone,
+            email: d.email,
+            accountName: d.accountName,
+            gcashNumber: d.gcashNumber,
+            mayaNumber: d.mayaNumber,
+            leadTimeNote: d.leadTimeNote,
+            invoicePrefix: d.invoicePrefix,
+          });
+          await pushShopProfileToCloud(rawUid, shopPatch as ShopProfile).catch(() => {});
+        }
+      }
+
+      const existingOrderIds = new Set(orders.map((o) => o.id));
+      const legacyOrdersSnap = await getDocs(
+        query(collection(db, 'users', uid, 'orders'), where('ownerId', '==', uid), limit(200))
+      ).catch(() => null);
+      if (legacyOrdersSnap) {
+        for (const d of legacyOrdersSnap.docs) {
+          const hydrated = hydrateSavedOrderFromFirestore(d.data(), `users/${uid}/orders/${d.id}`);
+          if (!existingOrderIds.has(hydrated.id)) {
+            orders.push(hydrated);
+            await pushOrderToCloud(rawUid, hydrated).catch(() => {});
+          }
+        }
+      }
+
+      const existingCatalogIds = new Set(catalogOverrides.map((c) => c.id).filter(Boolean));
+      const legacyCatalogSnap = await getDocs(
+        query(collection(db, 'users', uid, 'catalog'), where('ownerId', '==', uid), limit(200))
+      ).catch(() => null);
+      if (legacyCatalogSnap) {
+        for (const d of legacyCatalogSnap.docs) {
+          const data = d.data();
+          const item = extractCatalogOverride(data, `users/${uid}/catalog/${d.id}`);
+          if (item.id && !existingCatalogIds.has(item.id) && item.name) {
+            catalogOverrides.push(item);
+            await pushCatalogItemToCloud(rawUid, {
+              id: item.id,
+              name: item.name,
+              category: (item.category as ProductCategory) || 'Custom',
+              unitLabel: item.unitLabel || 'pc',
+              cost: Number(item.cost) || 0,
+              blankCost: item.blankCost,
+              defaultQty: Number(item.defaultQty) || 1,
+              manualPrice: item.manualPrice ?? null,
+              stockQty: Number(item.stockQty) || 0,
+              lowStockThreshold: Number(item.lowStockThreshold) || 5,
+              soldCount: Number(item.soldCount) || 0,
+              isCustom: Boolean(item.isCustom),
+              masterSection: item.masterSection,
+              directRetail: item.directRetail,
+              directMinFloor: item.directMinFloor,
+              resellerBuy1_9: item.resellerBuy1_9,
+              resellerBuy10_50: item.resellerBuy10_50,
+              resellerBuy51Plus: item.resellerBuy51Plus,
+              resellerMinFloor: item.resellerMinFloor,
+              mandatoryMsrp: item.mandatoryMsrp,
+            }).catch(() => {});
+          }
+        }
+      }
+
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(migrationFlagKey, '1');
+      }
+    } catch {
+      // Non-fatal legacy read check; shared studio remains active
+    }
   }
 
   return { shopPatch, shopClientUpdatedAt, orders, catalogOverrides };
@@ -592,11 +824,16 @@ export function subscribeCloudOrders(
   onOrders: (cloudOrders: SavedOrder[]) => void,
   onError?: (err: Error) => void
 ): Unsubscribe {
+  if (!hasActiveVerifiedSession(rawUid)) {
+    return () => {};
+  }
   const uid = sanitizeFirestoreId(rawUid);
-  const ordersPath = `users/${uid}/orders`;
+  const target = getWorkspaceTarget(uid);
+  const filterField = target.isSharedStudio ? 'studioId' : 'ownerId';
+  const ordersPath = `${target.rootCol}/${target.rootId}/orders`;
   const liveQuery = query(
-    collection(db, 'users', uid, 'orders'),
-    where('ownerId', '==', uid),
+    collection(db, target.rootCol, target.rootId, 'orders'),
+    where(filterField, '==', target.rootId),
     limit(200)
   );
 
@@ -604,11 +841,17 @@ export function subscribeCloudOrders(
     liveQuery,
     (snapshot) => {
       const cloudOrders = snapshot.docs.map((d) =>
-        hydrateSavedOrderFromFirestore(d.data(), `users/${uid}/orders/${d.id}`)
+        hydrateSavedOrderFromFirestore(
+          d.data(),
+          `${target.rootCol}/${target.rootId}/orders/${d.id}`
+        )
       );
       onOrders(cloudOrders);
     },
     (error) => {
+      if (!hasActiveVerifiedSession(rawUid)) {
+        return;
+      }
       try {
         handleFirestoreError(error, OperationType.LIST, ordersPath);
       } catch (wrapped) {

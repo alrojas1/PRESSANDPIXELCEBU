@@ -6,6 +6,9 @@ export const OFFICIAL_LOGO_URL = '/assets/aistudio/1794104651076_b22ccdbe.jpg';
 export const OFFICIAL_WATERMARK_LOGO_URL = '/pwa-512x512.png';
 export const OFFICIAL_BANNER_URL =
   '/assets/aistudio/7e3fc3f4-f6db-431c-bbc3-b940cd52718b_fe6f39be.jpeg';
+export const QR_STUDIO_HUB_URL = '/assets/aistudio/qr-code_1e1438e3.png';
+export const QR_INSTAGRAM_URL = '/assets/aistudio/Screenshot_20261205_214328_4ff70bda.jpg';
+export const QR_MESSENGER_URL = '/assets/aistudio/Screenshot_20261202_205101_3fe364e3.jpg';
 
 export const PRODUCT_CATEGORIES: ProductCategory[] = [
   'Mugs',
@@ -20,7 +23,7 @@ export const DEFAULT_SHOP_PROFILE: ShopProfile = {
   businessName: 'PRESS & PIXEL',
   subBrand: 'CEBU',
   tagline: 'WHERE CREATIVITY MEETS QUALITY',
-  address: 'Custom Sublimation Printing · Cebu City',
+  address: 'c/o Mimi Bakeshop , T. Padilla Street · Cebu City',
   phone: '0945-844-9555 / 0968-347-6683',
   email: 'pressandpixelcebu@gmail.com',
   accountName: 'Aldrin Rojas',
@@ -31,6 +34,19 @@ export const DEFAULT_SHOP_PROFILE: ShopProfile = {
   customLogoDataUrl: null,
   customBannerDataUrl: null,
 };
+
+const LEGACY_DEFAULT_ADDRESSES = new Set([
+  'Custom Sublimation Printing · Cebu City',
+  'Custom Sublimation Printing • Cebu City',
+]);
+
+export function normalizeShopProfile(raw?: Partial<ShopProfile> | null): ShopProfile {
+  const merged = raw ? { ...DEFAULT_SHOP_PROFILE, ...raw } : { ...DEFAULT_SHOP_PROFILE };
+  if (typeof merged.address === 'string' && LEGACY_DEFAULT_ADDRESSES.has(merged.address.trim())) {
+    merged.address = DEFAULT_SHOP_PROFILE.address;
+  }
+  return merged;
+}
 
 const RAW_STARTER_OVERRIDES: CatalogItem[] = [
   {

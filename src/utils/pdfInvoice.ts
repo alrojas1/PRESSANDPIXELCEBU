@@ -3,6 +3,9 @@ import {
   OFFICIAL_BANNER_URL,
   OFFICIAL_LOGO_URL,
   OFFICIAL_WATERMARK_LOGO_URL,
+  QR_INSTAGRAM_URL,
+  QR_MESSENGER_URL,
+  QR_STUDIO_HUB_URL,
 } from '../data/defaultCatalog';
 import {
   CustomerDetails,
@@ -19,6 +22,12 @@ let cachedOfficialBannerPng: string | null = null;
 let bannerPreloadInFlight = false;
 let cachedWatermarkPng: string | null = null;
 let watermarkPreloadInFlight = false;
+let cachedStudioQrPng: string | null = null;
+let studioQrPreloadInFlight = false;
+let cachedInstagramQrPng: string | null = null;
+let instagramQrPreloadInFlight = false;
+let cachedMessengerQrPng: string | null = null;
+let messengerQrPreloadInFlight = false;
 
 function preloadOfficialLogo(sourceUrl = OFFICIAL_WATERMARK_LOGO_URL, isFallback = false): void {
   if (typeof window === 'undefined' || cachedOfficialLogoPng || logoPreloadInFlight) return;
@@ -116,9 +125,106 @@ function preloadWatermarkLogo(sourceUrl = OFFICIAL_WATERMARK_LOGO_URL): void {
   img.src = sourceUrl;
 }
 
+function preloadQrTile(
+  sourceUrl: string,
+  options: {
+    mode: 'contain-white' | 'crop-bottom-black';
+    trimBottomPx?: number;
+    isInFlight: () => boolean;
+    setInFlight: (val: boolean) => void;
+    hasCached: () => boolean;
+    setCached: (dataUrl: string) => void;
+  }
+): void {
+  if (typeof window === 'undefined' || options.hasCached() || options.isInFlight()) return;
+  options.setInFlight(true);
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.onload = () => {
+    options.setInFlight(false);
+    try {
+      const size = 280;
+      const pad = 10;
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      const natW = img.naturalWidth || img.width || size;
+      const natH = img.naturalHeight || img.height || size;
+
+      if (options.mode === 'crop-bottom-black') {
+        ctx.fillStyle = '#000000';
+        ctx.fillRect(0, 0, size, size);
+        const sq = Math.min(natW, natH);
+        const sx = Math.max(0, Math.floor((natW - sq) / 2));
+        const sy = Math.max(0, natH - sq);
+        ctx.drawImage(img, sx, sy, sq, sq, pad, pad, size - pad * 2, size - pad * 2);
+      } else {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, size, size);
+        const trimBottom = options.trimBottomPx ?? 0;
+        const srcH = Math.max(1, natH - trimBottom);
+        const inner = size - pad * 2;
+        const scale = Math.min(inner / natW, inner / srcH);
+        const dw = natW * scale;
+        const dh = srcH * scale;
+        ctx.drawImage(img, 0, 0, natW, srcH, (size - dw) / 2, (size - dh) / 2, dw, dh);
+      }
+
+      options.setCached(canvas.toDataURL('image/png'));
+    } catch {
+      // Ignore canvas security/loading errors
+    }
+  };
+  img.onerror = () => {
+    options.setInFlight(false);
+  };
+  img.src = sourceUrl;
+}
+
+function preloadAllQrTiles(): void {
+  preloadQrTile(QR_STUDIO_HUB_URL, {
+    mode: 'contain-white',
+    isInFlight: () => studioQrPreloadInFlight,
+    setInFlight: (val) => {
+      studioQrPreloadInFlight = val;
+    },
+    hasCached: () => Boolean(cachedStudioQrPng),
+    setCached: (dataUrl) => {
+      cachedStudioQrPng = dataUrl;
+    },
+  });
+  preloadQrTile(QR_INSTAGRAM_URL, {
+    mode: 'contain-white',
+    trimBottomPx: 4,
+    isInFlight: () => instagramQrPreloadInFlight,
+    setInFlight: (val) => {
+      instagramQrPreloadInFlight = val;
+    },
+    hasCached: () => Boolean(cachedInstagramQrPng),
+    setCached: (dataUrl) => {
+      cachedInstagramQrPng = dataUrl;
+    },
+  });
+  preloadQrTile(QR_MESSENGER_URL, {
+    mode: 'crop-bottom-black',
+    isInFlight: () => messengerQrPreloadInFlight,
+    setInFlight: (val) => {
+      messengerQrPreloadInFlight = val;
+    },
+    hasCached: () => Boolean(cachedMessengerQrPng),
+    setCached: (dataUrl) => {
+      cachedMessengerQrPng = dataUrl;
+    },
+  });
+}
+
 preloadOfficialLogo();
 preloadOfficialBanner();
 preloadWatermarkLogo();
+preloadAllQrTiles();
 
 interface PdfInvoiceParams {
   shop: ShopProfile;
@@ -210,6 +316,7 @@ export function downloadInvoicePdf({
   if (!cachedWatermarkPng) {
     preloadWatermarkLogo();
   }
+  preloadAllQrTiles();
 
   const bannerData = shop.customBannerDataUrl || cachedOfficialBannerPng;
   const logoData = shop.customLogoDataUrl || cachedOfficialLogoPng;
@@ -770,11 +877,14 @@ export function downloadInvoicePdf({
   py += gcashLines.length * 5;
   doc.text(mayaLines, margin + 4, py);
 
+  const leadTimeLines = doc.splitTextToSize(
+    sanitizePdfText(shop.leadTimeNote),
+    leftWidth
+  ) as string[];
   doc.setFontSize(7.5);
   doc.setTextColor(100, 116, 139);
-  doc.text(sanitizePdfText(shop.leadTimeNote), margin, y + 7 + payBoxHeight + 5, {
-    maxWidth: leftWidth,
-  });
+  doc.text(leadTimeLines, margin, y + 7 + payBoxHeight + 5);
+  const leftBottomY = y + 7 + payBoxHeight + 5 + leadTimeLines.length * 3.5;
 
   // Totals Breakdown (Right Column)
   let ty = y + 4;
@@ -852,6 +962,140 @@ export function downloadInvoicePdf({
     ty
   );
   doc.text(formatPdfPHP(payments.remainingBalance), rightEnd, ty, { align: 'right' });
+
+  // Social Media & Studio QR Showcase Block
+  const qrBlockHeight = 47;
+  let qrBoxY = Math.max(leftBottomY, ty + 3) + 4;
+  if (qrBoxY + qrBlockHeight > pageHeight - 19) {
+    doc.addPage();
+    y = 16;
+    qrBoxY = 16;
+    drawBodyWatermark();
+  }
+
+  // Outer card frame + body surface
+  doc.setFillColor(248, 250, 252);
+  doc.setDrawColor(203, 213, 225);
+  doc.setLineWidth(0.3);
+  doc.roundedRect(margin, qrBoxY, contentWidth, qrBlockHeight, 2.5, 2.5, 'FD');
+
+  // Dark Navy Header Ribbon
+  const qrHeaderH = 10.5;
+  doc.setFillColor(11, 18, 36);
+  doc.roundedRect(margin, qrBoxY, contentWidth, qrHeaderH, 2.5, 2.5, 'F');
+  doc.rect(margin, qrBoxY + qrHeaderH - 2.5, contentWidth, 2.5, 'F');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(6.3);
+  doc.setTextColor(252, 211, 77);
+  doc.text('SEE THE MAGIC BEHIND EVERY PRINT - SCAN TO EXPLORE', margin + 3.5, qrBoxY + 4.2);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.5);
+  doc.setTextColor(255, 255, 255);
+  doc.text(
+    'Curious how your custom order comes to life? Point your camera at any code!',
+    margin + 3.5,
+    qrBoxY + 8.4
+  );
+
+  // 3 Parallel QR Cards
+  const tileGap = 3;
+  const tilePadX = 3.5;
+  const tileW = (contentWidth - tilePadX * 2 - tileGap * 2) / 3;
+  const tileY = qrBoxY + qrHeaderH + 1.8;
+  const tileH = 30.2;
+
+  const qrTiles: Array<{
+    image: string | null;
+    channel: string;
+    title: string;
+    teaser: string;
+    accent: [number, number, number];
+    darkFrame?: boolean;
+  }> = [
+    {
+      image: cachedStudioQrPng,
+      channel: '01 - STUDIO HUB',
+      title: 'Press & Pixel Page',
+      teaser: 'Finished prints & bundle promos',
+      accent: [37, 99, 235],
+    },
+    {
+      image: cachedInstagramQrPng,
+      channel: '02 - INSTAGRAM',
+      title: '@press.pixelcebu',
+      teaser: 'Pressing reels & custom gift ideas',
+      accent: [225, 29, 72],
+    },
+    {
+      image: cachedMessengerQrPng,
+      channel: '03 - MESSENGER',
+      title: '@PressPixelCebu',
+      teaser: 'Fast artwork chat & rush slots',
+      accent: [14, 165, 233],
+      darkFrame: true,
+    },
+  ];
+
+  qrTiles.forEach((tile, index) => {
+    const tx = margin + tilePadX + index * (tileW + tileGap);
+    doc.setFillColor(255, 255, 255);
+    doc.setDrawColor(226, 232, 240);
+    doc.setLineWidth(0.25);
+    doc.roundedRect(tx, tileY, tileW, tileH, 1.8, 1.8, 'FD');
+
+    // Top color accent bar
+    doc.setFillColor(tile.accent[0], tile.accent[1], tile.accent[2]);
+    doc.rect(tx + 0.5, tileY + 0.4, tileW - 1, 1.1, 'F');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(5.8);
+    doc.setTextColor(tile.accent[0], tile.accent[1], tile.accent[2]);
+    doc.text(tile.channel, tx + tileW / 2, tileY + 4.1, { align: 'center' });
+
+    const qrBoxSize = 18.2;
+    const qrX = tx + (tileW - qrBoxSize) / 2;
+    const qrImgY = tileY + 5.1;
+
+    if (tile.darkFrame) {
+      doc.setFillColor(0, 0, 0);
+      doc.roundedRect(qrX, qrImgY, qrBoxSize, qrBoxSize, 1.2, 1.2, 'F');
+    } else {
+      doc.setFillColor(255, 255, 255);
+      doc.setDrawColor(226, 232, 240);
+      doc.roundedRect(qrX, qrImgY, qrBoxSize, qrBoxSize, 1.2, 1.2, 'FD');
+    }
+
+    if (tile.image) {
+      try {
+        doc.addImage(tile.image, qrX + 0.6, qrImgY + 0.6, qrBoxSize - 1.2, qrBoxSize - 1.2);
+      } catch {
+        // Ignore image placement issues
+      }
+    }
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.2);
+    doc.setTextColor(15, 23, 42);
+    doc.text(tile.title, tx + tileW / 2, tileY + 26.2, { align: 'center' });
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(5.6);
+    doc.setTextColor(71, 85, 105);
+    doc.text(tile.teaser, tx + tileW / 2, tileY + 29, { align: 'center', maxWidth: tileW - 3 });
+  });
+
+  // Bottom invitation line
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(6.4);
+  doc.setTextColor(51, 65, 85);
+  doc.text(
+    'Tag @press.pixelcebu when you unbox your prints - we love featuring your creations!',
+    pageWidth / 2,
+    qrBoxY + qrBlockHeight - 1.6,
+    { align: 'center' }
+  );
 
   // Footer
   doc.setFont('helvetica', 'bold');

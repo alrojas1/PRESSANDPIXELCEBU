@@ -36,15 +36,29 @@ service cloud.firestore {
       return isVerified() && request.auth.uid == userId;
     }
 
+    function isStudioMember() {
+      return isVerified()
+        && ('email' in request.auth.token)
+        && request.auth.token.email.lower() in [
+          'alrothegreat@gmail.com',
+          'pressandpixelcebu@gmail.com',
+          'rojas.bakeshop@gmail.com'
+        ];
+    }
+
     function isAdmin() {
       return isVerified() && (
         exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
-        request.auth.token.email == 'alrothegreat@gmail.com'
+        isStudioMember()
       );
     }
 
     function parentUserExists(userId) {
       return exists(/databases/$(database)/documents/users/$(userId));
+    }
+
+    function parentStudioExists(studioId) {
+      return exists(/databases/$(database)/documents/studios/$(studioId));
     }
 
     function isValidUserAccount(data, userId) {
@@ -61,20 +75,36 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    function isValidShopProfile(data, userId) {
+    function isValidStudioWorkspace(data, studioId) {
+      return data.keys().hasAll(['id', 'name', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.id is string
+        && data.id == studioId
+        && isValidId(data.id)
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 120
+        && data.createdByUid is string
+        && isValidId(data.createdByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidShopProfile(data, ownerId) {
       return data.keys().hasAll([
           'ownerId', 'businessName', 'subBrand', 'tagline', 'address',
           'phone', 'email', 'accountName', 'gcashNumber', 'mayaNumber',
           'leadTimeNote', 'invoicePrefix', 'clientUpdatedAt', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'ownerId', 'businessName', 'subBrand', 'tagline', 'address',
+          'ownerId', 'studioId', 'businessName', 'subBrand', 'tagline', 'address',
           'phone', 'email', 'accountName', 'gcashNumber', 'mayaNumber',
           'leadTimeNote', 'invoicePrefix', 'clientUpdatedAt', 'createdAt', 'updatedAt'
         ])
         && data.ownerId is string
-        && data.ownerId == userId
+        && data.ownerId == ownerId
         && isValidId(data.ownerId)
+        && (!('studioId' in data) || (data.studioId is string && isValidId(data.studioId)))
         && data.businessName is string && data.businessName.size() >= 1 && data.businessName.size() <= 120
         && data.subBrand is string && data.subBrand.size() <= 120
         && data.tagline is string && data.tagline.size() <= 200
@@ -110,7 +140,7 @@ service cloud.firestore {
       ];
     }
 
-    function isValidOrderRecord(data, userId, orderId) {
+    function isValidOrderRecord(data, ownerId, orderId) {
       return data.keys().hasAll([
           'ownerId', 'id', 'invoiceNumber', 'documentType', 'customerName', 'customerContact',
           'orderDate', 'dueDate', 'deliveryMethod', 'notes', 'lineItems', 'quantities',
@@ -118,12 +148,13 @@ service cloud.firestore {
           'deliveryPaidAmount', 'status', 'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'ownerId', 'id', 'invoiceNumber', 'documentType', 'customerName', 'customerContact',
+          'ownerId', 'studioId', 'id', 'invoiceNumber', 'documentType', 'customerName', 'customerContact',
           'orderDate', 'dueDate', 'deliveryMethod', 'notes', 'lineItems', 'quantities',
           'stockDeducted', 'pricing', 'totals', 'dpPaidAmount', 'downpaymentPaid',
           'deliveryPaidAmount', 'status', 'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt'
         ])
-        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && data.ownerId is string && data.ownerId == ownerId && isValidId(data.ownerId)
+        && (!('studioId' in data) || (data.studioId is string && isValidId(data.studioId)))
         && data.id is string && data.id == orderId && isValidId(data.id)
         && data.invoiceNumber is string && data.invoiceNumber.size() >= 1 && data.invoiceNumber.size() <= 64
         && data.documentType is string && data.documentType in ['Quotation', 'Sales Invoice']
@@ -149,19 +180,20 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    function isValidCatalogOverride(data, userId, itemId) {
+    function isValidCatalogOverride(data, ownerId, itemId) {
       return data.keys().hasAll([
           'ownerId', 'id', 'name', 'category', 'unitLabel', 'cost',
           'defaultQty', 'stockQty', 'lowStockThreshold', 'soldCount', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'ownerId', 'id', 'name', 'category', 'unitLabel', 'cost', 'blankCost',
+          'ownerId', 'studioId', 'id', 'name', 'category', 'unitLabel', 'cost', 'blankCost',
           'defaultQty', 'manualPrice', 'stockQty', 'lowStockThreshold', 'soldCount',
           'isCustom', 'masterSection', 'directRetail', 'directMinFloor',
           'resellerBuy1_9', 'resellerBuy10_50', 'resellerBuy51Plus',
           'resellerMinFloor', 'mandatoryMsrp', 'createdAt', 'updatedAt'
         ])
-        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && data.ownerId is string && data.ownerId == ownerId && isValidId(data.ownerId)
+        && (!('studioId' in data) || (data.studioId is string && isValidId(data.studioId)))
         && data.id is string && data.id == itemId && isValidId(data.id)
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 160
         && data.category is string && data.category.size() >= 1 && data.category.size() <= 64
@@ -306,6 +338,153 @@ service cloud.firestore {
           ])
           && parentUserExists(userId);
         allow delete: if isValidId(userId) && isValidId(itemId) && isOwnerVerified(userId);
+      }
+    }
+
+    // Shared Studio Workspace for verified Press & Pixel Cebu operator emails
+    match /studios/{studioId} {
+      allow get: if isValidId(studioId) && studioId == 'press-pixel-cebu' && isStudioMember();
+      allow list: if false;
+      allow create: if isValidId(studioId)
+        && studioId == 'press-pixel-cebu'
+        && isStudioMember()
+        && isValidStudioWorkspace(incoming(), studioId)
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(studioId)
+        && studioId == 'press-pixel-cebu'
+        && isStudioMember()
+        && isValidStudioWorkspace(incoming(), studioId)
+        && incoming().id == existing().id
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'updatedAt']);
+      allow delete: if false;
+
+      match /private/{docId} {
+        allow get: if isValidId(studioId) && isValidId(docId) && studioId == 'press-pixel-cebu' && isStudioMember();
+        allow list: if isValidId(studioId)
+          && studioId == 'press-pixel-cebu'
+          && isStudioMember()
+          && resource.data.studioId == studioId;
+        allow create: if isValidId(studioId)
+          && isValidId(docId)
+          && studioId == 'press-pixel-cebu'
+          && docId == 'shopProfile'
+          && isStudioMember()
+          && isValidShopProfile(incoming(), request.auth.uid)
+          && ('studioId' in incoming())
+          && incoming().studioId == studioId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentStudioExists(studioId);
+        allow update: if isValidId(studioId)
+          && isValidId(docId)
+          && studioId == 'press-pixel-cebu'
+          && docId == 'shopProfile'
+          && isStudioMember()
+          && isValidShopProfile(incoming(), existing().ownerId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().studioId == existing().studioId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'businessName', 'subBrand', 'tagline', 'address', 'phone', 'email',
+            'accountName', 'gcashNumber', 'mayaNumber', 'leadTimeNote',
+            'invoicePrefix', 'clientUpdatedAt', 'updatedAt'
+          ])
+          && parentStudioExists(studioId);
+        allow delete: if isValidId(studioId) && isValidId(docId) && studioId == 'press-pixel-cebu' && isStudioMember();
+      }
+
+      match /orders/{orderId} {
+        allow get: if isValidId(studioId) && isValidId(orderId) && studioId == 'press-pixel-cebu' && isStudioMember();
+        allow list: if isValidId(studioId)
+          && studioId == 'press-pixel-cebu'
+          && isStudioMember()
+          && resource.data.studioId == studioId;
+        allow create: if isValidId(studioId)
+          && isValidId(orderId)
+          && studioId == 'press-pixel-cebu'
+          && isStudioMember()
+          && isValidOrderRecord(incoming(), request.auth.uid, orderId)
+          && ('studioId' in incoming())
+          && incoming().studioId == studioId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentStudioExists(studioId);
+        allow update: if isValidId(studioId)
+          && isValidId(orderId)
+          && studioId == 'press-pixel-cebu'
+          && isStudioMember()
+          && isValidOrderRecord(incoming(), existing().ownerId, orderId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().studioId == existing().studioId
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (existing().status != 'Cancelled' || isAdmin())
+          && (
+            isAdmin() ||
+            (incoming().diff(existing()).affectedKeys().hasOnly([
+              'dpPaidAmount', 'downpaymentPaid', 'deliveryPaidAmount', 'status',
+              'stockDeducted', 'clientUpdatedAt', 'updatedAt'
+            ])) ||
+            (incoming().diff(existing()).affectedKeys().hasOnly([
+              'invoiceNumber', 'documentType', 'customerName', 'customerContact',
+              'orderDate', 'dueDate', 'deliveryMethod', 'notes',
+              'dpPaidAmount', 'downpaymentPaid', 'deliveryPaidAmount', 'status',
+              'stockDeducted', 'clientUpdatedAt', 'updatedAt'
+            ])) ||
+            (incoming().diff(existing()).affectedKeys().hasOnly([
+              'invoiceNumber', 'documentType', 'customerName', 'customerContact',
+              'orderDate', 'dueDate', 'deliveryMethod', 'notes', 'lineItems',
+              'quantities', 'stockDeducted', 'pricing', 'totals',
+              'dpPaidAmount', 'downpaymentPaid', 'deliveryPaidAmount', 'status',
+              'clientUpdatedAt', 'updatedAt'
+            ]))
+          )
+          && parentStudioExists(studioId);
+        allow delete: if isValidId(studioId) && isValidId(orderId) && studioId == 'press-pixel-cebu' && isStudioMember();
+      }
+
+      match /catalog/{itemId} {
+        allow get: if isValidId(studioId) && isValidId(itemId) && studioId == 'press-pixel-cebu' && isStudioMember();
+        allow list: if isValidId(studioId)
+          && studioId == 'press-pixel-cebu'
+          && isStudioMember()
+          && resource.data.studioId == studioId;
+        allow create: if isValidId(studioId)
+          && isValidId(itemId)
+          && studioId == 'press-pixel-cebu'
+          && isStudioMember()
+          && isValidCatalogOverride(incoming(), request.auth.uid, itemId)
+          && ('studioId' in incoming())
+          && incoming().studioId == studioId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentStudioExists(studioId);
+        allow update: if isValidId(studioId)
+          && isValidId(itemId)
+          && studioId == 'press-pixel-cebu'
+          && isStudioMember()
+          && isValidCatalogOverride(incoming(), existing().ownerId, itemId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().studioId == existing().studioId
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'category', 'unitLabel', 'cost', 'blankCost', 'defaultQty',
+            'manualPrice', 'stockQty', 'lowStockThreshold', 'soldCount', 'isCustom',
+            'masterSection', 'directRetail', 'directMinFloor', 'resellerBuy1_9',
+            'resellerBuy10_50', 'resellerBuy51Plus', 'resellerMinFloor', 'mandatoryMsrp',
+            'updatedAt'
+          ])
+          && parentStudioExists(studioId);
+        allow delete: if isValidId(studioId) && isValidId(itemId) && studioId == 'press-pixel-cebu' && isStudioMember();
       }
     }
   }

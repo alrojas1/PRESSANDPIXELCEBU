@@ -1,6 +1,26 @@
 import React, { useState } from 'react';
-import { ArrowLeft, Check, CheckCircle2, Copy, Download, Printer, Save, X } from 'lucide-react';
-import { OFFICIAL_BANNER_URL, OFFICIAL_WATERMARK_LOGO_URL } from '../data/defaultCatalog';
+import {
+  ArrowLeft,
+  Check,
+  CheckCircle2,
+  Copy,
+  Download,
+  Globe,
+  Instagram,
+  MessageCircle,
+  Printer,
+  QrCode,
+  Save,
+  Sparkles,
+  X,
+} from 'lucide-react';
+import {
+  OFFICIAL_BANNER_URL,
+  OFFICIAL_WATERMARK_LOGO_URL,
+  QR_INSTAGRAM_URL,
+  QR_MESSENGER_URL,
+  QR_STUDIO_HUB_URL,
+} from '../data/defaultCatalog';
 import {
   CustomerDetails,
   OrderStatus,
@@ -755,7 +775,113 @@ export const InvoiceView: React.FC<InvoiceViewProps> = ({
           </div>
         </section>
 
-        <footer className="relative z-10 mt-8 border-t border-slate-300 pt-4 text-center space-y-1">
+        {/* Social Media & Studio QR Showcase */}
+        <section
+          aria-label="Connect & Scan Press and Pixel Cebu Social Pages"
+          className="relative z-10 mt-6 overflow-hidden rounded-xl border border-slate-300 bg-white shadow-xs print:mt-4 print:break-inside-avoid print:[print-color-adjust:exact]"
+        >
+          <div className="flex flex-col gap-2 bg-[#0b1224] px-4 py-3 text-white sm:flex-row sm:items-center sm:justify-between print:flex-row print:items-center print:justify-between print:px-3.5 print:py-2.5">
+            <div className="min-w-0 space-y-0.5">
+              <div className="flex items-center gap-1.5 text-[10px] font-extrabold tracking-[0.08em] text-amber-300 uppercase">
+                <Sparkles className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+                <span>See the Magic Behind Every Print · Scan to Explore</span>
+              </div>
+              <h2 className="font-display text-sm font-extrabold tracking-tight text-white sm:text-[15px] print:text-[13.5px]">
+                Curious how your custom order comes to life?
+              </h2>
+              <p className="text-[11px] font-medium text-slate-300 print:text-[10px]">
+                Point your phone camera at any code below for real order showcases, pressing reels, bundle promos &amp; fast artwork chat.
+              </p>
+            </div>
+            <div className="inline-flex shrink-0 items-center gap-1.5 self-start rounded-md border border-amber-300/35 bg-white/10 px-2.5 py-1.5 text-[10px] font-extrabold tracking-wider text-amber-200 uppercase sm:self-center">
+              <QrCode className="h-3.5 w-3.5 text-amber-300" />
+              <span>Scan Any Tile</span>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 bg-slate-50/90 p-3.5 sm:grid-cols-3 sm:p-4 print:grid-cols-3 print:gap-2.5 print:p-3">
+            {/* Tile 1: Official Studio Hub */}
+            <div className="flex flex-col overflow-hidden rounded-lg border border-slate-200 bg-white shadow-2xs">
+              <div className="h-1.5 w-full bg-gradient-to-r from-cyan-500 via-blue-600 to-fuchsia-600" />
+              <div className="flex flex-1 flex-col items-center p-3 text-center print:p-2.5">
+                <div className="flex items-center gap-1 text-[10px] font-extrabold tracking-wider text-blue-700 uppercase">
+                  <Globe className="h-3 w-3 shrink-0" />
+                  <span>01 · Studio Hub</span>
+                </div>
+                <div className="mt-2 aspect-square w-36 overflow-hidden rounded-lg border border-slate-200 bg-white p-1.5 shadow-2xs sm:w-32 md:w-36 print:w-[104px]">
+                  <img
+                    src={QR_STUDIO_HUB_URL}
+                    alt="Press and Pixel Cebu Studio Hub QR Code"
+                    referrerPolicy="no-referrer"
+                    className="h-full w-full object-contain"
+                  />
+                </div>
+                <div className="mt-2 text-xs font-extrabold text-slate-950 print:text-[11px]">
+                  Press &amp; Pixel Page
+                </div>
+                <p className="mt-0.5 text-[11px] font-medium leading-snug text-slate-600 print:text-[9.5px]">
+                  Browse finished prints, merch packages &amp; seasonal promos.
+                </p>
+              </div>
+            </div>
+
+            {/* Tile 2: Instagram */}
+            <div className="flex flex-col overflow-hidden rounded-lg border border-slate-200 bg-white shadow-2xs">
+              <div className="h-1.5 w-full bg-gradient-to-r from-amber-500 via-rose-500 to-purple-600" />
+              <div className="flex flex-1 flex-col items-center p-3 text-center print:p-2.5">
+                <div className="flex items-center gap-1 text-[10px] font-extrabold tracking-wider text-rose-600 uppercase">
+                  <Instagram className="h-3 w-3 shrink-0" />
+                  <span>02 · Instagram</span>
+                </div>
+                <div className="mt-2 aspect-square w-36 overflow-hidden rounded-lg border border-rose-200 bg-white p-1.5 shadow-2xs sm:w-32 md:w-36 print:w-[104px]">
+                  <img
+                    src={QR_INSTAGRAM_URL}
+                    alt="Press and Pixel Cebu Instagram QR Code (@press.pixelcebu)"
+                    referrerPolicy="no-referrer"
+                    className="h-full w-full object-contain"
+                  />
+                </div>
+                <div className="mt-2 text-xs font-extrabold text-slate-950 print:text-[11px]">
+                  @press.pixelcebu
+                </div>
+                <p className="mt-0.5 text-[11px] font-medium leading-snug text-slate-600 print:text-[9.5px]">
+                  Watch pressing reels, color tests &amp; custom gift ideas.
+                </p>
+              </div>
+            </div>
+
+            {/* Tile 3: Messenger */}
+            <div className="flex flex-col overflow-hidden rounded-lg border border-slate-200 bg-white shadow-2xs">
+              <div className="h-1.5 w-full bg-gradient-to-r from-blue-600 via-sky-500 to-indigo-600" />
+              <div className="flex flex-1 flex-col items-center p-3 text-center print:p-2.5">
+                <div className="flex items-center gap-1 text-[10px] font-extrabold tracking-wider text-sky-700 uppercase">
+                  <MessageCircle className="h-3 w-3 shrink-0" />
+                  <span>03 · Messenger</span>
+                </div>
+                <div className="mt-2 aspect-square w-36 overflow-hidden rounded-lg border border-slate-900/20 bg-black p-1 shadow-2xs sm:w-32 md:w-36 print:w-[104px]">
+                  <img
+                    src={QR_MESSENGER_URL}
+                    alt="Press and Pixels Messenger QR Code (@PressPixelCebu)"
+                    referrerPolicy="no-referrer"
+                    className="h-full w-full object-cover object-bottom"
+                  />
+                </div>
+                <div className="mt-2 text-xs font-extrabold text-slate-950 print:text-[11px]">
+                  @PressPixelCebu
+                </div>
+                <p className="mt-0.5 text-[11px] font-medium leading-snug text-slate-600 print:text-[9.5px]">
+                  Send designs directly, check rush slots &amp; track pickups.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="border-t border-slate-200 bg-slate-100/80 px-4 py-2 text-center text-[11px] font-semibold text-slate-700 print:py-1.5 print:text-[9.5px]">
+            Tag <span className="font-extrabold text-slate-950">@press.pixelcebu</span> when you unbox your prints — we love featuring our clients&apos; creations!
+          </div>
+        </section>
+
+        <footer className="relative z-10 mt-8 border-t border-slate-300 pt-4 text-center space-y-1 print:mt-5 print:pt-3">
           <div className="text-sm font-bold text-slate-900">
             Thank you for supporting {shop.businessName} {shop.subBrand}!
           </div>

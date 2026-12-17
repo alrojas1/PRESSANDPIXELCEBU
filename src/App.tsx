@@ -16,6 +16,7 @@ import {
   DEFAULT_SHOP_PROFILE,
   getDefaultQuantities,
   INITIAL_PRODUCTS,
+  normalizeShopProfile,
 } from './data/defaultCatalog';
 import { MASTER_CATALOG_ENTRIES, MASTER_ENTRY_MAP, masterEntryToCatalogItem } from './data/masterPricingData';
 import {
@@ -43,6 +44,7 @@ import {
   deleteOrderFromCloud,
   ensureUserAccountDoc,
   fetchCloudWorkspaceSnapshot,
+  hasActiveVerifiedSession,
   pushCatalogItemToCloud,
   pushOrderToCloud,
   pushShopProfileToCloud,
@@ -357,7 +359,7 @@ export default function App() {
   const [shop, setShop] = useState<ShopProfile>(() => {
     const parsed = readStorageJson<Partial<ShopProfile>>(STORAGE_KEYS.SHOP);
     if (!parsed) missingInLocalRef.current.shop = true;
-    return parsed ? { ...DEFAULT_SHOP_PROFILE, ...parsed } : DEFAULT_SHOP_PROFILE;
+    return normalizeShopProfile(parsed);
   });
 
   const [catalog, setCatalog] = useState<CatalogItem[]>(() => {
@@ -592,7 +594,7 @@ export default function App() {
       ) {
         const idbShop = await idbMirrorGet<Partial<ShopProfile>>(STORAGE_KEYS.SHOP);
         if (!cancelled && !userMutatedRef.current.shop && idbShop) {
-          const mergedShop = { ...DEFAULT_SHOP_PROFILE, ...idbShop };
+          const mergedShop = normalizeShopProfile(idbShop);
           recoveredShop = true;
           latestSnapshotRef.current.shop = mergedShop;
           setShop(mergedShop);
@@ -892,19 +894,26 @@ export default function App() {
     };
 
     const bootstrapCloud = async (forceReachabilityCheck = false) => {
-      if (!navigator.onLine || cancelled) return;
+      if (!navigator.onLine || cancelled || !hasActiveVerifiedSession(authUser.uid)) return;
       try {
         const reachable = await testConnection(forceReachabilityCheck);
-        if (!reachable || cancelled) {
-          scheduleBootstrapRetry();
+        if (!reachable || cancelled || !hasActiveVerifiedSession(authUser.uid)) {
+          if (!cancelled && hasActiveVerifiedSession(authUser.uid)) {
+            scheduleBootstrapRetry();
+          }
           return;
         }
 
+        await authUser.getIdToken();
+        if (cancelled || !hasActiveVerifiedSession(authUser.uid)) return;
+
         await ensureUserAccountDoc(authUser);
+        if (cancelled || !hasActiveVerifiedSession(authUser.uid)) return;
+
         await flushPendingOrderDeletions(authUser.uid);
         await flushPendingCatalogDeletions(authUser.uid);
         const snap = await fetchCloudWorkspaceSnapshot(authUser.uid);
-        if (cancelled) return;
+        if (cancelled || !hasActiveVerifiedSession(authUser.uid)) return;
 
         const localShopTs = getLocalKeyTimestamp(STORAGE_KEYS.SHOP);
         const cloudShopTs = snap.shopClientUpdatedAt
@@ -917,7 +926,7 @@ export default function App() {
           !hasPendingShop &&
           (missingInLocalRef.current.shop || cloudShopTs >= localShopTs)
         ) {
-          commitShop((prev) => ({ ...prev, ...snap.shopPatch }));
+          commitShop((prev) => normalizeShopProfile({ ...prev, ...snap.shopPatch }));
         } else if (hasPendingShop || localShopTs > cloudShopTs) {
           void pushShopProfileToCloud(authUser.uid, latestSnapshotRef.current.shop)
             .then(() => setPendingShopSync(false))
@@ -1039,6 +1048,9 @@ export default function App() {
           }
         );
       } catch (err) {
+        if (cancelled || !hasActiveVerifiedSession(authUser.uid)) {
+          return;
+        }
         if (isFirestoreOfflineError(err)) {
           console.warn('Cloud bootstrap deferred while offline; local workspace data preserved.');
           scheduleBootstrapRetry();
@@ -2590,7 +2602,7 @@ export default function App() {
 
   const handleRestoreFullBackup = (payload: WorkspaceBackupPayload) => {
     if (payload.shop) {
-      handleUpdateShopWithCloud({ ...DEFAULT_SHOP_PROFILE, ...payload.shop });
+      handleUpdateShopWithCloud(normalizeShopProfile(payload.shop));
     }
     if (Array.isArray(payload.catalog) && payload.catalog.length > 0) {
       const restoredCatalog = commitCatalog(normalizeCatalogItems(payload.catalog));

@@ -359,6 +359,39 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "StudioWorkspace": {
+      "title": "StudioWorkspace",
+      "description": "Shared studio root document granting authorized Press & Pixel Cebu operator emails shared workspace access.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "createdByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "name", "createdByUid", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -377,6 +410,22 @@
     "/users/{userId}/catalog/{itemId}": {
       "schema": { "$ref": "#/entities/CatalogOverride" },
       "description": "Per-user inventory stock levels, blank costs, and custom print items."
+    },
+    "/studios/{studioId}": {
+      "schema": { "$ref": "#/entities/StudioWorkspace" },
+      "description": "Shared Press & Pixel Cebu workspace anchored for authorized studio operator emails."
+    },
+    "/studios/{studioId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/ShopProfileDoc" },
+      "description": "Shared PII-isolated studio branding, address, and GCash/Maya payment instructions."
+    },
+    "/studios/{studioId}/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/OrderRecord" },
+      "description": "Shared print quotes, acknowledgement receipts, and payment tracker logs."
+    },
+    "/studios/{studioId}/catalog/{itemId}": {
+      "schema": { "$ref": "#/entities/CatalogOverride" },
+      "description": "Shared inventory stock levels, blank costs, and custom print items."
     }
   }
 }
