@@ -12,6 +12,7 @@ interface TopBarProps {
   onPrimarySave: () => void;
   orderCount: number;
   activeItemCount: number;
+  lowSuppliesCount?: number;
   logoUrl?: string | null;
   authUser: User | null;
   authLoading?: boolean;
@@ -25,6 +26,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onPrimarySave,
   orderCount,
   activeItemCount,
+  lowSuppliesCount = 0,
   logoUrl,
   authUser,
   authLoading = false,
@@ -36,6 +38,10 @@ export const TopBar: React.FC<TopBarProps> = ({
     { id: 'invoice', label: 'Invoice Preview' },
     { id: 'orders', label: `Order Tracker (${orderCount})` },
     { id: 'inventory', label: 'Inventory' },
+    {
+      id: 'supplies',
+      label: lowSuppliesCount > 0 ? `Supplies & Ink (${lowSuppliesCount})` : 'Supplies & Ink',
+    },
     { id: 'master', label: 'Master Pricing' },
     { id: 'settings', label: 'Shop Settings' },
   ];

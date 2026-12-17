@@ -158,7 +158,68 @@ export interface ShopProfile {
   customBannerDataUrl?: string | null;
 }
 
-export type ActiveTab = 'calculator' | 'invoice' | 'orders' | 'inventory' | 'master' | 'settings';
+export type ActiveTab =
+  | 'calculator'
+  | 'invoice'
+  | 'orders'
+  | 'inventory'
+  | 'supplies'
+  | 'master'
+  | 'settings';
+
+export type SupplyCategory =
+  | 'Printer Ink'
+  | 'Sublimation Paper'
+  | 'Thermal Tape & Press Tools'
+  | 'Blank Stock (Cartons / Packs)'
+  | 'Packaging & Shipping'
+  | 'Cleaning & Maintenance';
+
+export type SupplyPackageType =
+  | 'Bottle'
+  | 'Pack'
+  | 'Ream'
+  | 'Pad'
+  | 'Carton / Box'
+  | 'Roll'
+  | 'Set'
+  | 'Piece';
+
+export type SupplyInnerUnit =
+  | 'ml'
+  | 'sheets'
+  | 'pcs'
+  | 'meters'
+  | 'rolls'
+  | 'grams';
+
+export type SupplyStatus =
+  | 'In Stock (Sealed)'
+  | 'In Use (Opened)'
+  | 'Low — Buy Soon'
+  | 'Finished / Empty';
+
+export interface SupplyItem {
+  id: string;
+  itemName: string;
+  category: SupplyCategory;
+  variantColor: string;
+  specSize: string;
+  packageType: SupplyPackageType;
+  packCount: number;
+  unitsPerPack: number;
+  innerUnit: SupplyInnerUnit;
+  remainingUnits: number;
+  costPerPack: number;
+  supplier: string;
+  purchaseDate: string;
+  openedDate: string;
+  finishedDate: string;
+  status: SupplyStatus;
+  notes: string;
+  createdAt: string;
+  updatedAt: string;
+}
 
 export interface QuickOrderInput {
   invoiceNumber?: string;

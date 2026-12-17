@@ -218,6 +218,51 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidSupplyRecord(data, ownerId, supplyId) {
+      return data.keys().hasAll([
+          'ownerId', 'id', 'itemName', 'category', 'variantColor', 'specSize',
+          'packageType', 'packCount', 'unitsPerPack', 'innerUnit', 'remainingUnits',
+          'costPerPack', 'supplier', 'purchaseDate', 'openedDate', 'finishedDate',
+          'status', 'notes', 'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'studioId', 'id', 'itemName', 'category', 'variantColor', 'specSize',
+          'packageType', 'packCount', 'unitsPerPack', 'innerUnit', 'remainingUnits',
+          'costPerPack', 'supplier', 'purchaseDate', 'openedDate', 'finishedDate',
+          'status', 'notes', 'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == ownerId && isValidId(data.ownerId)
+        && (!('studioId' in data) || (data.studioId is string && isValidId(data.studioId)))
+        && data.id is string && data.id == supplyId && isValidId(data.id)
+        && data.itemName is string && data.itemName.size() >= 1 && data.itemName.size() <= 160
+        && data.category in [
+          'Printer Ink', 'Sublimation Paper', 'Thermal Tape & Press Tools',
+          'Blank Stock (Cartons / Packs)', 'Packaging & Shipping', 'Cleaning & Maintenance'
+        ]
+        && data.variantColor is string && data.variantColor.size() <= 80
+        && data.specSize is string && data.specSize.size() <= 80
+        && data.packageType in [
+          'Bottle', 'Pack', 'Ream', 'Pad', 'Carton / Box', 'Roll', 'Set', 'Piece'
+        ]
+        && data.packCount is number && data.packCount >= 1 && data.packCount <= 100000
+        && data.unitsPerPack is number && data.unitsPerPack >= 1 && data.unitsPerPack <= 100000
+        && data.innerUnit in ['ml', 'sheets', 'pcs', 'meters', 'rolls', 'grams']
+        && data.remainingUnits is number && data.remainingUnits >= 0 && data.remainingUnits <= 10000000
+        && data.costPerPack is number && data.costPerPack >= 0
+        && data.supplier is string && data.supplier.size() <= 160
+        && data.purchaseDate is string && data.purchaseDate.size() <= 32
+        && data.openedDate is string && data.openedDate.size() <= 32
+        && data.finishedDate is string && data.finishedDate.size() <= 32
+        && data.status in [
+          'In Stock (Sealed)', 'In Use (Opened)', 'Low — Buy Soon', 'Finished / Empty'
+        ]
+        && data.notes is string && data.notes.size() <= 500
+        && data.clientCreatedAt is string && data.clientCreatedAt.size() <= 64
+        && data.clientUpdatedAt is string && data.clientUpdatedAt.size() <= 64
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     match /admins/{adminId} {
       allow get: if isValidId(adminId) && isOwner(adminId);
       allow list, write: if false;
@@ -338,6 +383,34 @@ service cloud.firestore {
           ])
           && parentUserExists(userId);
         allow delete: if isValidId(userId) && isValidId(itemId) && isOwnerVerified(userId);
+      }
+
+      match /supplies/{supplyId} {
+        allow get: if isValidId(userId) && isValidId(supplyId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidId(supplyId)
+          && isOwnerVerified(userId)
+          && isValidSupplyRecord(incoming(), userId, supplyId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+        allow update: if isValidId(userId)
+          && isValidId(supplyId)
+          && isOwnerVerified(userId)
+          && isValidSupplyRecord(incoming(), userId, supplyId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'itemName', 'category', 'variantColor', 'specSize', 'packageType',
+            'packCount', 'unitsPerPack', 'innerUnit', 'remainingUnits',
+            'costPerPack', 'supplier', 'purchaseDate', 'openedDate', 'finishedDate',
+            'status', 'notes', 'clientUpdatedAt', 'updatedAt'
+          ])
+          && parentUserExists(userId);
+        allow delete: if isValidId(userId) && isValidId(supplyId) && isOwnerVerified(userId);
       }
     }
 
@@ -485,6 +558,42 @@ service cloud.firestore {
           ])
           && parentStudioExists(studioId);
         allow delete: if isValidId(studioId) && isValidId(itemId) && studioId == 'press-pixel-cebu' && isStudioMember();
+      }
+
+      match /supplies/{supplyId} {
+        allow get: if isValidId(studioId) && isValidId(supplyId) && studioId == 'press-pixel-cebu' && isStudioMember();
+        allow list: if isValidId(studioId)
+          && studioId == 'press-pixel-cebu'
+          && isStudioMember()
+          && resource.data.studioId == studioId;
+        allow create: if isValidId(studioId)
+          && isValidId(supplyId)
+          && studioId == 'press-pixel-cebu'
+          && isStudioMember()
+          && isValidSupplyRecord(incoming(), request.auth.uid, supplyId)
+          && ('studioId' in incoming())
+          && incoming().studioId == studioId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentStudioExists(studioId);
+        allow update: if isValidId(studioId)
+          && isValidId(supplyId)
+          && studioId == 'press-pixel-cebu'
+          && isStudioMember()
+          && isValidSupplyRecord(incoming(), existing().ownerId, supplyId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().studioId == existing().studioId
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'itemName', 'category', 'variantColor', 'specSize', 'packageType',
+            'packCount', 'unitsPerPack', 'innerUnit', 'remainingUnits',
+            'costPerPack', 'supplier', 'purchaseDate', 'openedDate', 'finishedDate',
+            'status', 'notes', 'clientUpdatedAt', 'updatedAt'
+          ])
+          && parentStudioExists(studioId);
+        allow delete: if isValidId(studioId) && isValidId(supplyId) && studioId == 'press-pixel-cebu' && isStudioMember();
       }
     }
   }

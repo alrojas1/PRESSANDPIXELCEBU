@@ -9,6 +9,7 @@ import { OfflineIndicator } from './components/OfflineIndicator';
 import { OrderTrackerView } from './components/OrderTrackerView';
 import { QuoteCalculatorView } from './components/QuoteCalculatorView';
 import { ShopSettingsView } from './components/ShopSettingsView';
+import { SuppliesView } from './components/SuppliesView';
 import { TopBar } from './components/TopBar';
 import {
   createDefaultPricing,
@@ -18,6 +19,7 @@ import {
   INITIAL_PRODUCTS,
   normalizeShopProfile,
 } from './data/defaultCatalog';
+import { createStarterSupplies, getSupplyTotalUnits } from './data/supplyPresets';
 import { MASTER_CATALOG_ENTRIES, MASTER_ENTRY_MAP, masterEntryToCatalogItem } from './data/masterPricingData';
 import {
   getAccessToken,
@@ -38,17 +40,21 @@ import {
   QuickOrderInput,
   SavedOrder,
   ShopProfile,
+  SupplyItem,
 } from './types/printshop';
 import {
   deleteCatalogItemFromCloud,
   deleteOrderFromCloud,
+  deleteSupplyFromCloud,
   ensureUserAccountDoc,
   fetchCloudWorkspaceSnapshot,
   hasActiveVerifiedSession,
   pushCatalogItemToCloud,
   pushOrderToCloud,
   pushShopProfileToCloud,
+  pushSupplyToCloud,
   subscribeCloudOrders,
+  subscribeCloudSupplies,
 } from './utils/firestoreSync';
 import {
   buildCopyQuoteText,
@@ -78,14 +84,17 @@ import {
 import {
   ActiveSessionState,
   clearPendingDeletedOrderId,
+  clearPendingDeletedSupplyId,
   compactSavedOrders,
   freeLegacyLocalStorageQuota,
   getLocalKeyTimestamp,
   getMaxOrderUpdatedAt,
   getPendingDeletedOrderIds,
+  getPendingDeletedSupplyIds,
   idbGetTimestamps,
   idbMirrorGet,
   queuePendingDeletedOrderId,
+  queuePendingDeletedSupplyId,
   readStorageJson,
   recoverDraftsFromIdb,
   STORAGE_KEYS,
@@ -104,10 +113,19 @@ function createBlankCustomer(): CustomerDetails {
   };
 }
 
-const VALID_TABS: ActiveTab[] = ['calculator', 'invoice', 'orders', 'inventory', 'master', 'settings'];
+const VALID_TABS: ActiveTab[] = [
+  'calculator',
+  'invoice',
+  'orders',
+  'inventory',
+  'supplies',
+  'master',
+  'settings',
+];
 const PENDING_CATALOG_SYNC_KEY = 'ppc_sub_pending_catalog_v2';
 const PENDING_CATALOG_DELETES_KEY = 'ppc_sub_pending_catalog_deletes_v2';
 const PENDING_ORDER_SYNC_KEY = 'ppc_sub_pending_orders_v2';
+const PENDING_SUPPLY_SYNC_KEY = 'ppc_sub_pending_supplies_v2';
 const PENDING_SHOP_SYNC_KEY = 'ppc_sub_pending_shop_v2';
 
 function getPendingIdList(storageKey: string): string[] {
@@ -165,6 +183,18 @@ function queuePendingOrderSyncId(orderId: string): void {
 
 function clearPendingOrderSyncId(orderId: string): void {
   clearPendingId(PENDING_ORDER_SYNC_KEY, orderId);
+}
+
+function getPendingSupplySyncIds(): string[] {
+  return getPendingIdList(PENDING_SUPPLY_SYNC_KEY);
+}
+
+function queuePendingSupplySyncId(supplyId: string): void {
+  queuePendingId(PENDING_SUPPLY_SYNC_KEY, supplyId);
+}
+
+function clearPendingSupplySyncId(supplyId: string): void {
+  clearPendingId(PENDING_SUPPLY_SYNC_KEY, supplyId);
 }
 
 function getPendingShopSync(): boolean {
@@ -345,16 +375,19 @@ export default function App() {
     shop: false,
     catalog: false,
     orders: false,
+    supplies: false,
     session: false,
   });
   const userMutatedRef = useRef({
     shop: false,
     catalog: false,
     orders: false,
+    supplies: false,
     session: false,
   });
   const idbRecoveryDoneRef = useRef(false);
   const seededInitialOrdersRef = useRef(false);
+  const seededInitialSuppliesRef = useRef(false);
 
   const [shop, setShop] = useState<ShopProfile>(() => {
     const parsed = readStorageJson<Partial<ShopProfile>>(STORAGE_KEYS.SHOP);
@@ -382,6 +415,24 @@ export default function App() {
         const seeded = createSeedOrders();
         seededInitialOrdersRef.current = true;
         localStorage.setItem(STORAGE_KEYS.SEEDED, 'true');
+        return seeded;
+      }
+    } catch {
+      // Fallback
+    }
+    return [];
+  });
+
+  const [supplies, setSupplies] = useState<SupplyItem[]>(() => {
+    const parsed = readStorageJson<SupplyItem[]>(STORAGE_KEYS.SUPPLIES);
+    if (Array.isArray(parsed)) return parsed;
+    missingInLocalRef.current.supplies = true;
+    try {
+      const alreadySeeded = localStorage.getItem(STORAGE_KEYS.SUPPLIES_SEEDED);
+      if (!alreadySeeded) {
+        const seeded = createStarterSupplies();
+        seededInitialSuppliesRef.current = true;
+        localStorage.setItem(STORAGE_KEYS.SUPPLIES_SEEDED, 'true');
         return seeded;
       }
     } catch {
@@ -461,6 +512,7 @@ export default function App() {
   const shopSyncTimerRef = useRef<number | null>(null);
   const catalogSyncTimersRef = useRef<Map<string, number>>(new Map());
   const orderSyncTimersRef = useRef<Map<string, number>>(new Map());
+  const supplySyncTimersRef = useRef<Map<string, number>>(new Map());
   const authUserRef = useRef<User | null>(null);
   authUserRef.current = authUser;
 
@@ -496,6 +548,7 @@ export default function App() {
     shop,
     catalog,
     orders,
+    supplies,
     session: currentSession,
   });
   latestSnapshotRef.current.session = currentSession;
@@ -543,6 +596,24 @@ export default function App() {
     return next;
   };
 
+  const commitSupplies = (
+    updater: SupplyItem[] | ((prev: SupplyItem[]) => SupplyItem[])
+  ): SupplyItem[] => {
+    userMutatedRef.current.supplies = true;
+    missingInLocalRef.current.supplies = false;
+    const prev = latestSnapshotRef.current.supplies;
+    const next = typeof updater === 'function' ? updater(prev) : updater;
+    latestSnapshotRef.current.supplies = next;
+    writeStorageJson(STORAGE_KEYS.SUPPLIES, next, true);
+    try {
+      localStorage.setItem(STORAGE_KEYS.SUPPLIES_SEEDED, 'true');
+    } catch {
+      // Ignore storage quota errors
+    }
+    setSupplies(next);
+    return next;
+  };
+
   useEffect(() => {
     if (!idbRecoveryDoneRef.current && missingInLocalRef.current.shop) return;
     writeStorageJson(STORAGE_KEYS.SHOP, shop);
@@ -564,6 +635,16 @@ export default function App() {
   }, [orders]);
 
   useEffect(() => {
+    if (!idbRecoveryDoneRef.current && missingInLocalRef.current.supplies) return;
+    writeStorageJson(STORAGE_KEYS.SUPPLIES, supplies);
+    try {
+      localStorage.setItem(STORAGE_KEYS.SUPPLIES_SEEDED, 'true');
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [supplies]);
+
+  useEffect(() => {
     if (!sessionMountedRef.current) {
       sessionMountedRef.current = true;
       if (!idbRecoveryDoneRef.current && missingInLocalRef.current.session) return;
@@ -582,6 +663,7 @@ export default function App() {
       let recoveredShop = false;
       let recoveredCatalog = false;
       let recoveredOrders = false;
+      let recoveredSupplies = false;
       let recoveredSession = false;
 
       const shopLocalTs = getLocalKeyTimestamp(STORAGE_KEYS.SHOP);
@@ -683,6 +765,28 @@ export default function App() {
         }
       }
 
+      const suppliesLocalTs = getLocalKeyTimestamp(STORAGE_KEYS.SUPPLIES);
+      const suppliesIdbTs = idbMeta[STORAGE_KEYS.SUPPLIES] ?? 0;
+      if (
+        !userMutatedRef.current.supplies &&
+        (missingInLocalRef.current.supplies ||
+          (suppliesLocalTs > 0 && suppliesIdbTs > suppliesLocalTs) ||
+          (suppliesLocalTs === 0 && suppliesIdbTs > 0))
+      ) {
+        const idbSupplies = await idbMirrorGet<SupplyItem[]>(STORAGE_KEYS.SUPPLIES);
+        if (!cancelled && !userMutatedRef.current.supplies && Array.isArray(idbSupplies)) {
+          recoveredSupplies = true;
+          latestSnapshotRef.current.supplies = idbSupplies;
+          setSupplies(idbSupplies);
+          writeStorageJson(STORAGE_KEYS.SUPPLIES, idbSupplies, false);
+          try {
+            localStorage.setItem(STORAGE_KEYS.SUPPLIES_SEEDED, 'true');
+          } catch {
+            // Ignore quota errors
+          }
+        }
+      }
+
       await recoverDraftsFromIdb();
       if (!cancelled) {
         idbRecoveryDoneRef.current = true;
@@ -695,6 +799,12 @@ export default function App() {
         }
         if ((missingInLocalRef.current.orders || seededInitialOrdersRef.current) && !recoveredOrders) {
           writeStorageJson(STORAGE_KEYS.ORDERS, snap.orders);
+        }
+        if (
+          (missingInLocalRef.current.supplies || seededInitialSuppliesRef.current) &&
+          !recoveredSupplies
+        ) {
+          writeStorageJson(STORAGE_KEYS.SUPPLIES, snap.supplies);
         }
         if (missingInLocalRef.current.session && !recoveredSession) {
           writeStorageJson(STORAGE_KEYS.SESSION, snap.session);
@@ -714,6 +824,7 @@ export default function App() {
       writeStorageJson(STORAGE_KEYS.SHOP, snap.shop, true);
       writeStorageJson(STORAGE_KEYS.CATALOG, snap.catalog, true);
       writeStorageJson(STORAGE_KEYS.ORDERS, snap.orders, true);
+      writeStorageJson(STORAGE_KEYS.SUPPLIES, snap.supplies, true);
       writeStorageJson(STORAGE_KEYS.SESSION, snap.session, true);
     };
     const onVisibilityChange = () => {
@@ -766,6 +877,7 @@ export default function App() {
     if (!authReady || !authUser || !authUser.emailVerified) return;
     let cancelled = false;
     let unsubscribeOrders: (() => void) | undefined;
+    let unsubscribeSupplies: (() => void) | undefined;
     let bootstrapRetryTimer: number | null = null;
     let bootstrapAttempts = 0;
 
@@ -812,6 +924,47 @@ export default function App() {
           // Keep tombstone queued if offline or transient error
         }
       }
+    };
+
+    const flushPendingSupplyDeletions = async (uid: string): Promise<void> => {
+      const pending = getPendingDeletedSupplyIds();
+      for (const delId of pending) {
+        try {
+          await deleteSupplyFromCloud(uid, delId);
+          clearPendingDeletedSupplyId(delId);
+        } catch {
+          // Keep tombstone queued if offline or transient error
+        }
+      }
+    };
+
+    const mergeSuppliesByUpdatedAt = (
+      localList: SupplyItem[],
+      cloudList: SupplyItem[]
+    ): SupplyItem[] => {
+      const deletedSet = new Set(getPendingDeletedSupplyIds());
+      const merged = new Map<string, SupplyItem>();
+      for (const s of localList) {
+        if (!deletedSet.has(s.id)) {
+          merged.set(s.id, s);
+        }
+      }
+      for (const cs of cloudList) {
+        if (deletedSet.has(cs.id)) continue;
+        const existingLocal = merged.get(cs.id);
+        const cloudTs = Date.parse(cs.updatedAt || cs.createdAt || '') || 0;
+        const localTs = existingLocal
+          ? Date.parse(existingLocal.updatedAt || existingLocal.createdAt || '') || 0
+          : -1;
+        if (!existingLocal || cloudTs > localTs) {
+          merged.set(cs.id, cs);
+        }
+      }
+      return Array.from(merged.values()).sort((a, b) => {
+        const ta = Date.parse(a.updatedAt || a.createdAt || '') || 0;
+        const tb = Date.parse(b.updatedAt || b.createdAt || '') || 0;
+        return tb - ta;
+      });
     };
 
     const mergeOrdersByUpdatedAt = (localList: SavedOrder[], cloudList: SavedOrder[]): SavedOrder[] => {
@@ -891,6 +1044,22 @@ export default function App() {
           }
         }
       }
+
+      const pendingSupplyIds = new Set(getPendingSupplySyncIds());
+      const cloudSuppliesById = new Map(snapshot.supplies.map((s) => [s.id, s]));
+      for (const ls of latestSnapshotRef.current.supplies) {
+        const cs = cloudSuppliesById.get(ls.id);
+        const localTs = Date.parse(ls.updatedAt || ls.createdAt || '') || 0;
+        const cloudTs = cs ? Date.parse(cs.updatedAt || cs.createdAt || '') || 0 : -1;
+        if (pendingSupplyIds.has(ls.id) || !cs || localTs > cloudTs) {
+          try {
+            await pushSupplyToCloud(authUser.uid, ls);
+            clearPendingSupplySyncId(ls.id);
+          } catch {
+            queuePendingSupplySyncId(ls.id);
+          }
+        }
+      }
     };
 
     const bootstrapCloud = async (forceReachabilityCheck = false) => {
@@ -912,6 +1081,7 @@ export default function App() {
 
         await flushPendingOrderDeletions(authUser.uid);
         await flushPendingCatalogDeletions(authUser.uid);
+        await flushPendingSupplyDeletions(authUser.uid);
         const snap = await fetchCloudWorkspaceSnapshot(authUser.uid);
         if (cancelled || !hasActiveVerifiedSession(authUser.uid)) return;
 
@@ -1020,6 +1190,18 @@ export default function App() {
           setOrders(merged);
         }
 
+        // Bi-directional merge for supplies
+        const localSupplies = latestSnapshotRef.current.supplies;
+        const mergedSupplies = mergeSuppliesByUpdatedAt(localSupplies, snap.supplies);
+        if (
+          JSON.stringify(mergedSupplies.map((s) => [s.id, s.updatedAt])) !==
+          JSON.stringify(localSupplies.map((s) => [s.id, s.updatedAt]))
+        ) {
+          latestSnapshotRef.current.supplies = mergedSupplies;
+          writeStorageJson(STORAGE_KEYS.SUPPLIES, mergedSupplies, true);
+          setSupplies(mergedSupplies);
+        }
+
         await pushPendingLocalChangesToCloud(snap);
         clearBootstrapRetry();
         bootstrapAttempts = 0;
@@ -1044,6 +1226,30 @@ export default function App() {
               console.warn('Firestore live orders listener paused while offline.');
             } else {
               console.error('Firestore live orders listener error:', err);
+            }
+          }
+        );
+
+        unsubscribeSupplies = subscribeCloudSupplies(
+          authUser.uid,
+          (liveCloudSupplies) => {
+            if (cancelled) return;
+            const currentLocal = latestSnapshotRef.current.supplies;
+            const nextMerged = mergeSuppliesByUpdatedAt(currentLocal, liveCloudSupplies);
+            if (
+              JSON.stringify(nextMerged.map((s) => [s.id, s.updatedAt])) !==
+              JSON.stringify(currentLocal.map((s) => [s.id, s.updatedAt]))
+            ) {
+              latestSnapshotRef.current.supplies = nextMerged;
+              writeStorageJson(STORAGE_KEYS.SUPPLIES, nextMerged, true);
+              setSupplies(nextMerged);
+            }
+          },
+          (err) => {
+            if (isFirestoreOfflineError(err)) {
+              console.warn('Firestore live supplies listener paused while offline.');
+            } else {
+              console.error('Firestore live supplies listener error:', err);
             }
           }
         );
@@ -1076,6 +1282,7 @@ export default function App() {
       clearBootstrapRetry();
       window.removeEventListener('online', handleOnlineReconnect);
       if (unsubscribeOrders) unsubscribeOrders();
+      if (unsubscribeSupplies) unsubscribeSupplies();
     };
   }, [authReady, authUser]);
 
@@ -1151,6 +1358,34 @@ export default function App() {
       }
     }, 1000);
     catalogSyncTimersRef.current.set(item.id, timer);
+  };
+
+  const syncSingleSupplyCloud = (supply: SupplyItem) => {
+    clearPendingDeletedSupplyId(supply.id);
+    const user = authUserRef.current;
+    if (!user || !user.emailVerified || !navigator.onLine) {
+      queuePendingSupplySyncId(supply.id);
+      return;
+    }
+    const prevTimer = supplySyncTimersRef.current.get(supply.id);
+    if (prevTimer) window.clearTimeout(prevTimer);
+    const timer = window.setTimeout(() => {
+      supplySyncTimersRef.current.delete(supply.id);
+      const activeUser = authUserRef.current;
+      const latestSupply = latestSnapshotRef.current.supplies.find((s) => s.id === supply.id);
+      if (activeUser && activeUser.emailVerified && navigator.onLine && latestSupply) {
+        void pushSupplyToCloud(activeUser.uid, latestSupply)
+          .then(() => {
+            clearPendingSupplySyncId(latestSupply.id);
+          })
+          .catch(() => {
+            queuePendingSupplySyncId(latestSupply.id);
+          });
+      } else if (latestSupply) {
+        queuePendingSupplySyncId(latestSupply.id);
+      }
+    }, 900);
+    supplySyncTimersRef.current.set(supply.id, timer);
   };
 
   const handleUpdateShopWithCloud = (nextShop: ShopProfile) => {
@@ -1284,6 +1519,10 @@ export default function App() {
         await deleteCatalogItemFromCloud(authUser.uid, delCatalogId);
         clearPendingDeletedCatalogId(delCatalogId);
       }
+      for (const delSupplyId of getPendingDeletedSupplyIds()) {
+        await deleteSupplyFromCloud(authUser.uid, delSupplyId);
+        clearPendingDeletedSupplyId(delSupplyId);
+      }
       await pushShopProfileToCloud(authUser.uid, latestSnapshotRef.current.shop);
       setPendingShopSync(false);
       const allOrders = latestSnapshotRef.current.orders;
@@ -1306,8 +1545,15 @@ export default function App() {
           clearPendingCatalogSyncId(item.id);
         })
       );
+      const allSupplies = latestSnapshotRef.current.supplies;
+      await Promise.all(
+        allSupplies.map(async (sup) => {
+          await pushSupplyToCloud(authUser.uid, sup);
+          clearPendingSupplySyncId(sup.id);
+        })
+      );
       showToast(
-        `Synced ${allOrders.length} order(s), ${modifiedCatalog.length} catalog item(s) & studio settings to Firestore.`
+        `Synced ${allOrders.length} order(s), ${modifiedCatalog.length} catalog item(s), ${allSupplies.length} supply log(s) & studio settings to Firestore.`
       );
     } catch (err) {
       if (isFirestoreOfflineError(err)) {
@@ -1326,6 +1572,7 @@ export default function App() {
     shop: latestSnapshotRef.current.shop,
     catalog: latestSnapshotRef.current.catalog,
     orders: latestSnapshotRef.current.orders,
+    supplies: latestSnapshotRef.current.supplies,
     session: latestSnapshotRef.current.session,
   });
 
@@ -2628,6 +2875,16 @@ export default function App() {
         syncSingleOrderCloud(o);
       }
     }
+    if (Array.isArray(payload.supplies)) {
+      const validSupplies = payload.supplies.filter(
+        (s) => s && typeof s.id === 'string' && typeof s.itemName === 'string'
+      );
+      commitSupplies(validSupplies);
+      for (const sup of validSupplies) {
+        clearPendingDeletedSupplyId(sup.id);
+        syncSingleSupplyCloud(sup);
+      }
+    }
     if (payload.session) {
       const s = payload.session;
       if (s.activeTab && VALID_TABS.includes(s.activeTab)) setActiveTab(s.activeTab);
@@ -2654,6 +2911,70 @@ export default function App() {
     : null;
   const alreadyDeductedMap = activeEditingOrder?.stockDeducted ?? {};
 
+  const handleAddSupply = (item: SupplyItem) => {
+    commitSupplies((prev) => [item, ...prev]);
+    syncSingleSupplyCloud(item);
+    showToast(`Logged ${item.itemName} (${item.variantColor !== 'N/A (Standard)' ? item.variantColor : item.specSize}).`);
+  };
+
+  const handleUpdateSupply = (supplyId: string, patch: Partial<SupplyItem>) => {
+    const nowIso = new Date().toISOString();
+    let updatedItem: SupplyItem | null = null;
+    commitSupplies((prev) =>
+      prev.map((item) => {
+        if (item.id !== supplyId) return item;
+        updatedItem = { ...item, ...patch, updatedAt: nowIso };
+        return updatedItem;
+      })
+    );
+    if (updatedItem) {
+      syncSingleSupplyCloud(updatedItem);
+    }
+  };
+
+  const handleDeleteSupply = (supplyId: string) => {
+    const target = supplies.find((s) => s.id === supplyId);
+    const pendingTimer = supplySyncTimersRef.current.get(supplyId);
+    if (pendingTimer) {
+      window.clearTimeout(pendingTimer);
+      supplySyncTimersRef.current.delete(supplyId);
+    }
+    clearPendingSupplySyncId(supplyId);
+    queuePendingDeletedSupplyId(supplyId);
+    commitSupplies((prev) => prev.filter((s) => s.id !== supplyId));
+    const user = authUserRef.current;
+    if (user && user.emailVerified && navigator.onLine) {
+      void deleteSupplyFromCloud(user.uid, supplyId)
+        .then(() => {
+          clearPendingDeletedSupplyId(supplyId);
+        })
+        .catch(() => {
+          // Tombstone preserved offline
+        });
+    }
+    if (target) {
+      showToast(`Removed ${target.itemName} from supply log.`);
+    }
+  };
+
+  const handleLoadStarterSupplies = () => {
+    const starter = createStarterSupplies();
+    commitSupplies(starter);
+    for (const s of starter) {
+      syncSingleSupplyCloud(s);
+    }
+    showToast('Loaded starter studio supplies (4 CMYK inks, A4 paper, thermal tape & mug carton).');
+  };
+
+  const lowSuppliesCount = useMemo(() => {
+    return supplies.filter((s) => {
+      if (s.status === 'Finished / Empty') return false;
+      if (s.status === 'Low — Buy Soon') return true;
+      const total = getSupplyTotalUnits(s);
+      return total > 0 && s.remainingUnits / total <= 0.25;
+    }).length;
+  }, [supplies]);
+
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
       <TopBar
@@ -2664,6 +2985,7 @@ export default function App() {
         activeItemCount={
           hasActiveQuote || hasAnyClientInfo ? Math.max(1, totals.itemCount) : 0
         }
+        lowSuppliesCount={lowSuppliesCount}
         logoUrl={shop.customLogoDataUrl}
         authUser={authUser}
         authLoading={authLoading}
@@ -2823,6 +3145,16 @@ export default function App() {
             onUpdateCatalogItem={handleUpdateCatalogItem}
             onRecordDirectSale={handleRecordDirectSale}
             onDeleteItem={handleDeleteCustomItem}
+          />
+        )}
+
+        {activeTab === 'supplies' && (
+          <SuppliesView
+            supplies={supplies}
+            onAddSupply={handleAddSupply}
+            onUpdateSupply={handleUpdateSupply}
+            onDeleteSupply={handleDeleteSupply}
+            onLoadStarterKit={handleLoadStarterSupplies}
           />
         )}
 

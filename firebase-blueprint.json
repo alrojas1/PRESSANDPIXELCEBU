@@ -392,6 +392,147 @@
         }
       },
       "required": ["id", "name", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "SupplyRecord": {
+      "title": "SupplyRecord",
+      "description": "Studio consumables and supply batch log tracking inks, paper, thermal tape, and blank cartons.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "itemName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "Printer Ink",
+            "Sublimation Paper",
+            "Thermal Tape & Press Tools",
+            "Blank Stock (Cartons / Packs)",
+            "Packaging & Shipping",
+            "Cleaning & Maintenance"
+          ]
+        },
+        "variantColor": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "specSize": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "packageType": {
+          "type": "string",
+          "enum": [
+            "Bottle",
+            "Pack",
+            "Ream",
+            "Pad",
+            "Carton / Box",
+            "Roll",
+            "Set",
+            "Piece"
+          ]
+        },
+        "packCount": {
+          "type": "number"
+        },
+        "unitsPerPack": {
+          "type": "number"
+        },
+        "innerUnit": {
+          "type": "string",
+          "enum": ["ml", "sheets", "pcs", "meters", "rolls", "grams"]
+        },
+        "remainingUnits": {
+          "type": "number"
+        },
+        "costPerPack": {
+          "type": "number"
+        },
+        "supplier": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "purchaseDate": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "openedDate": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "finishedDate": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "In Stock (Sealed)",
+            "In Use (Opened)",
+            "Low — Buy Soon",
+            "Finished / Empty"
+          ]
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "clientCreatedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "clientUpdatedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "id",
+        "itemName",
+        "category",
+        "variantColor",
+        "specSize",
+        "packageType",
+        "packCount",
+        "unitsPerPack",
+        "innerUnit",
+        "remainingUnits",
+        "costPerPack",
+        "supplier",
+        "purchaseDate",
+        "openedDate",
+        "finishedDate",
+        "status",
+        "notes",
+        "clientCreatedAt",
+        "clientUpdatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -411,6 +552,10 @@
       "schema": { "$ref": "#/entities/CatalogOverride" },
       "description": "Per-user inventory stock levels, blank costs, and custom print items."
     },
+    "/users/{userId}/supplies/{supplyId}": {
+      "schema": { "$ref": "#/entities/SupplyRecord" },
+      "description": "Per-user consumables and supply batch records (ink bottles, paper packs, thermal tape, cartons)."
+    },
     "/studios/{studioId}": {
       "schema": { "$ref": "#/entities/StudioWorkspace" },
       "description": "Shared Press & Pixel Cebu workspace anchored for authorized studio operator emails."
@@ -426,6 +571,10 @@
     "/studios/{studioId}/catalog/{itemId}": {
       "schema": { "$ref": "#/entities/CatalogOverride" },
       "description": "Shared inventory stock levels, blank costs, and custom print items."
+    },
+    "/studios/{studioId}/supplies/{supplyId}": {
+      "schema": { "$ref": "#/entities/SupplyRecord" },
+      "description": "Shared studio consumables and supply batch logs."
     }
   }
 }

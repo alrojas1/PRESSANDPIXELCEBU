@@ -7,6 +7,7 @@ import {
   PricingSettings,
   SavedOrder,
   ShopProfile,
+  SupplyItem,
 } from '../types/printshop';
 
 export const STORAGE_KEYS = {
@@ -14,10 +15,13 @@ export const STORAGE_KEYS = {
   CATALOG: 'ppc_sub_catalog_v2',
   ORDERS: 'ppc_sub_orders_v2',
   SEEDED: 'ppc_sub_orders_seeded_v2',
+  SUPPLIES: 'ppc_sub_supplies_v2',
+  SUPPLIES_SEEDED: 'ppc_sub_supplies_seeded_v2',
   SESSION: 'ppc_sub_session_v2',
   UI_DRAFTS: 'ppc_sub_ui_drafts_v2',
   META: 'ppc_sub_meta_v2',
   DELETED_ORDERS: 'ppc_sub_deleted_orders_v2',
+  DELETED_SUPPLIES: 'ppc_sub_deleted_supplies_v2',
 } as const;
 
 const LEGACY_STORAGE_KEYS = [
@@ -48,6 +52,7 @@ export interface WorkspaceBackupPayload {
   shop: ShopProfile;
   catalog: CatalogItem[];
   orders: SavedOrder[];
+  supplies?: SupplyItem[];
   session: ActiveSessionState;
 }
 
@@ -132,6 +137,27 @@ export function clearPendingDeletedOrderId(orderId: string): string[] {
   if (!existing.includes(orderId)) return existing;
   const next = existing.filter((id) => id !== orderId);
   writeStorageJson(STORAGE_KEYS.DELETED_ORDERS, next, true);
+  return next;
+}
+
+export function getPendingDeletedSupplyIds(): string[] {
+  const raw = readStorageJson<string[]>(STORAGE_KEYS.DELETED_SUPPLIES);
+  return Array.isArray(raw) ? raw.filter((id) => typeof id === 'string' && id.length > 0) : [];
+}
+
+export function queuePendingDeletedSupplyId(supplyId: string): string[] {
+  const existing = getPendingDeletedSupplyIds();
+  if (existing.includes(supplyId)) return existing;
+  const next = [...existing, supplyId].slice(-200);
+  writeStorageJson(STORAGE_KEYS.DELETED_SUPPLIES, next, true);
+  return next;
+}
+
+export function clearPendingDeletedSupplyId(supplyId: string): string[] {
+  const existing = getPendingDeletedSupplyIds();
+  if (!existing.includes(supplyId)) return existing;
+  const next = existing.filter((id) => id !== supplyId);
+  writeStorageJson(STORAGE_KEYS.DELETED_SUPPLIES, next, true);
   return next;
 }
 
