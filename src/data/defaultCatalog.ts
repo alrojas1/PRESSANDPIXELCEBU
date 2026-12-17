@@ -3,6 +3,7 @@ import { calculateQuoteTotals } from '../utils/formatters';
 import { MASTER_CATALOG_ENTRIES, MASTER_ENTRY_MAP, masterEntryToCatalogItem } from './masterPricingData';
 
 export const OFFICIAL_LOGO_URL = '/assets/aistudio/1794104651076_b22ccdbe.jpg';
+export const OFFICIAL_WATERMARK_LOGO_URL = '/pwa-512x512.png';
 export const OFFICIAL_BANNER_URL =
   '/assets/aistudio/Untitled__Poster___Facebook_Cover__20261124_025828_0000_e479211f.png';
 

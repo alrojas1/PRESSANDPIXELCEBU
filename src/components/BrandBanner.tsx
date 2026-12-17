@@ -54,16 +54,12 @@ export const BrandBanner: React.FC<BrandBannerProps> = ({
     >
       <div className="flex flex-col lg:flex-row lg:items-stretch">
         {/* Official Cover Banner Artwork */}
-        <div className="relative shrink-0 bg-[#0b113a] lg:w-[390px] xl:w-[440px]">
+        <div className="relative flex shrink-0 items-center justify-center bg-[#080d2e] p-2.5 sm:p-3 lg:w-[400px] xl:w-[440px]">
           <img
             src={bannerSrc}
-            alt="Press & Pixel Cebu banner"
+            alt="Press & Pixel Cebu banner — Where Creativity Meets Quality"
             referrerPolicy="no-referrer"
-            className="h-auto w-full object-cover sm:max-h-52 lg:h-full lg:max-h-none"
-          />
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-y-0 right-0 hidden w-12 bg-gradient-to-r from-transparent to-[#0f1349] lg:block"
+            className="h-auto w-full max-h-56 rounded-lg object-contain lg:max-h-60"
           />
         </div>
 
@@ -80,15 +76,15 @@ export const BrandBanner: React.FC<BrandBannerProps> = ({
                   <h1 className="font-display text-lg font-extrabold tracking-wide text-white sm:text-xl">
                     {shop.businessName} {shop.subBrand}
                   </h1>
-                  <span className="font-mono text-xs font-medium text-amber-200 tabular-nums">
+                  <span className="font-mono text-xs font-bold text-amber-200 tabular-nums">
                     #{invoiceNumber}
                     {editingOrderId ? ' · Editing Order' : ''}
                   </span>
                 </div>
-                <p className="text-[11px] font-semibold tracking-[0.14em] text-slate-200 uppercase">
+                <p className="mt-0.5 text-xs font-bold tracking-[0.12em] text-amber-200 uppercase">
                   {shop.tagline}
                 </p>
-                <p className="mt-0.5 text-xs text-slate-300">{shop.address}</p>
+                <p className="mt-0.5 text-[13px] font-semibold text-slate-100">{shop.address}</p>
               </div>
             </div>
           </div>

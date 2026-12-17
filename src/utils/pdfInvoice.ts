@@ -1,5 +1,9 @@
 import { jsPDF } from 'jspdf';
-import { OFFICIAL_LOGO_URL } from '../data/defaultCatalog';
+import {
+  OFFICIAL_BANNER_URL,
+  OFFICIAL_LOGO_URL,
+  OFFICIAL_WATERMARK_LOGO_URL,
+} from '../data/defaultCatalog';
 import {
   CustomerDetails,
   OrderStatus,
@@ -11,6 +15,10 @@ import { formatCompactDate, resolveOrderPayments } from './formatters';
 
 let cachedOfficialLogoPng: string | null = null;
 let logoPreloadInFlight = false;
+let cachedOfficialBannerPng: string | null = null;
+let bannerPreloadInFlight = false;
+let cachedWatermarkPng: string | null = null;
+let watermarkPreloadInFlight = false;
 
 function preloadOfficialLogo(sourceUrl = OFFICIAL_LOGO_URL, isFallback = false): void {
   if (typeof window === 'undefined' || cachedOfficialLogoPng || logoPreloadInFlight) return;
@@ -46,7 +54,76 @@ function preloadOfficialLogo(sourceUrl = OFFICIAL_LOGO_URL, isFallback = false):
   img.src = sourceUrl;
 }
 
+function preloadOfficialBanner(sourceUrl = OFFICIAL_BANNER_URL): void {
+  if (typeof window === 'undefined' || cachedOfficialBannerPng || bannerPreloadInFlight) return;
+  bannerPreloadInFlight = true;
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.onload = () => {
+    bannerPreloadInFlight = false;
+    try {
+      const targetW = 1100;
+      const targetH = 520;
+      const canvas = document.createElement('canvas');
+      canvas.width = targetW;
+      canvas.height = targetH;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      ctx.fillStyle = '#080d2e';
+      ctx.fillRect(0, 0, targetW, targetH);
+      const scale = Math.max(targetW / (img.width || targetW), targetH / (img.height || targetH));
+      const drawW = (img.width || targetW) * scale;
+      const drawH = (img.height || targetH) * scale;
+      const offsetX = (targetW - drawW) / 2;
+      const offsetY = (targetH - drawH) * 0.58;
+      ctx.drawImage(img, offsetX, offsetY, drawW, drawH);
+      cachedOfficialBannerPng = canvas.toDataURL('image/png');
+    } catch {
+      // Ignore canvas security/loading errors
+    }
+  };
+  img.onerror = () => {
+    bannerPreloadInFlight = false;
+  };
+  img.src = sourceUrl;
+}
+
+function preloadWatermarkLogo(sourceUrl = OFFICIAL_WATERMARK_LOGO_URL): void {
+  if (typeof window === 'undefined' || cachedWatermarkPng || watermarkPreloadInFlight) return;
+  watermarkPreloadInFlight = true;
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.onload = () => {
+    watermarkPreloadInFlight = false;
+    try {
+      const size = 340;
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, size, size);
+      ctx.globalAlpha = 0.085;
+      const scale = Math.min(size / (img.width || 1), size / (img.height || 1));
+      const w = img.width * scale;
+      const h = img.height * scale;
+      ctx.drawImage(img, (size - w) / 2, (size - h) / 2, w, h);
+      ctx.globalAlpha = 1;
+      cachedWatermarkPng = canvas.toDataURL('image/png');
+    } catch {
+      // Ignore canvas security/loading errors
+    }
+  };
+  img.onerror = () => {
+    watermarkPreloadInFlight = false;
+  };
+  img.src = sourceUrl;
+}
+
 preloadOfficialLogo();
+preloadOfficialBanner();
+preloadWatermarkLogo();
 
 interface PdfInvoiceParams {
   shop: ShopProfile;
@@ -128,99 +205,229 @@ export function downloadInvoicePdf({
   const contentWidth = pageWidth - margin * 2;
   let y = 14;
 
-  // Header Banner (dynamic height to prevent clipping on long shop names/addresses)
+  // Header Banner (showcases official Press & Pixel Cebu banner with motto + crisp document info)
   if (!cachedOfficialLogoPng && !shop.customLogoDataUrl) {
     preloadOfficialLogo();
   }
+  if (!cachedOfficialBannerPng && !shop.customBannerDataUrl) {
+    preloadOfficialBanner();
+  }
+  if (!cachedWatermarkPng) {
+    preloadWatermarkLogo();
+  }
+
+  const bannerData = shop.customBannerDataUrl || cachedOfficialBannerPng;
   const logoData = shop.customLogoDataUrl || cachedOfficialLogoPng;
-  const hasLogo = Boolean(logoData);
-  const logoOffset = hasLogo ? 22 : 0;
-  const leftHeaderMaxW = contentWidth * 0.56 - logoOffset;
-  const rightHeaderMaxW = contentWidth * 0.4;
 
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(14);
   const titleText = sanitizePdfText(`${shop.businessName} ${shop.subBrand}`) || 'PRESS & PIXEL CEBU';
-  const titleLines = doc.splitTextToSize(titleText, leftHeaderMaxW) as string[];
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8);
   const taglineText = sanitizePdfText(shop.tagline.toUpperCase());
-  const taglineLines = taglineText ? (doc.splitTextToSize(taglineText, leftHeaderMaxW) as string[]) : [];
   const addressText = sanitizePdfText(shop.address);
-  const addressLines = addressText ? (doc.splitTextToSize(addressText, leftHeaderMaxW) as string[]) : [];
-
-  const leftHeaderHeight =
-    6 + titleLines.length * 5.5 + taglineLines.length * 4.2 + addressLines.length * 4.2 + 5;
-  const headerHeight = Math.max(30, leftHeaderHeight);
-
-  doc.setFillColor(15, 23, 66);
-  doc.roundedRect(margin, y, contentWidth, headerHeight, 3, 3, 'F');
-
-  if (logoData) {
-    try {
-      doc.setFillColor(255, 255, 255);
-      doc.roundedRect(margin + 5, y + 5, 19, 19, 2, 2, 'F');
-      doc.addImage(logoData, margin + 5.5, y + 5.5, 18, 18);
-    } catch {
-      // Skip logo image if data format is unsupported
-    }
-  }
-
-  let hy = y + 9;
-  doc.setTextColor(255, 255, 255);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(14);
-  doc.text(titleLines, margin + 6 + logoOffset, hy);
-  hy += titleLines.length * 5.5;
-
-  if (taglineLines.length > 0) {
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8);
-    doc.setTextColor(226, 232, 240);
-    doc.text(taglineLines, margin + 6 + logoOffset, hy);
-    hy += taglineLines.length * 4.2;
-  }
-
-  if (addressLines.length > 0) {
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8);
-    doc.setTextColor(226, 232, 240);
-    doc.text(addressLines, margin + 6 + logoOffset, hy);
-  }
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.setTextColor(253, 230, 138);
+  const contactLineText = sanitizePdfText(
+    [shop.phone, shop.email].filter(Boolean).join(' | ')
+  );
   const docHeading =
     documentType === 'Quotation'
       ? 'ORDER SUMMARY & PAYMENT NOTE'
       : 'ACKNOWLEDGEMENT RECEIPT';
-  doc.text(docHeading, pageWidth - margin - 6, y + 9, {
-    align: 'right',
-    maxWidth: rightHeaderMaxW,
-  });
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(11.5);
-  doc.setTextColor(255, 255, 255);
   const refText = `#${sanitizePdfText(invoiceNumber) || 'DRAFT'}`;
-  doc.text(refText, pageWidth - margin - 6, y + 16, {
-    align: 'right',
-    maxWidth: rightHeaderMaxW,
-  });
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8);
-  doc.setTextColor(226, 232, 240);
-  doc.text(
-    sanitizePdfText(
-      `Date: ${formatCompactDate(customer.orderDate)} | Due: ${formatCompactDate(customer.dueDate)}`
-    ),
-    pageWidth - margin - 6,
-    y + 22,
-    { align: 'right', maxWidth: rightHeaderMaxW }
+  const datesText = sanitizePdfText(
+    `Date: ${formatCompactDate(customer.orderDate)} | Due: ${formatCompactDate(customer.dueDate)}`
   );
+
+  let headerHeight = 44;
+
+  if (bannerData) {
+    const topBandHeight = Math.round((contentWidth * 10) / 21);
+    const logoBoxSize = 20;
+    const hasLogo = Boolean(logoData);
+    const infoLeftX = margin + (hasLogo ? 28 : 5);
+
+    const leftColMaxW = contentWidth * 0.58 - (hasLogo ? 23 : 0);
+    const rightColMaxW = contentWidth * 0.38;
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(12);
+    const titleLines = doc.splitTextToSize(titleText, leftColMaxW) as string[];
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.5);
+    const tagLines = taglineText ? (doc.splitTextToSize(taglineText, leftColMaxW) as string[]) : [];
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    const addrLines = addressText ? (doc.splitTextToSize(addressText, leftColMaxW) as string[]) : [];
+    const contactLines = contactLineText
+      ? (doc.splitTextToSize(contactLineText, leftColMaxW) as string[])
+      : [];
+
+    const bottomLeftH =
+      5 +
+      titleLines.length * 4.8 +
+      tagLines.length * 3.8 +
+      addrLines.length * 3.8 +
+      contactLines.length * 3.8 +
+      4;
+    const bottomRightH = 24;
+    const bottomBandHeight = Math.max(28, bottomLeftH, bottomRightH);
+    headerHeight = topBandHeight + bottomBandHeight;
+
+    // Outer dark navy header card
+    doc.setFillColor(8, 13, 46);
+    doc.roundedRect(margin, y, contentWidth, headerHeight, 3, 3, 'F');
+
+    // First Section (Topmost): Full-width colorful banner with motto occupying entire 1st section
+    try {
+      doc.addImage(bannerData, margin, y, contentWidth, topBandHeight);
+    } catch {
+      // Skip banner image if format is unsupported
+    }
+
+    // Divider between topmost banner and second row
+    const splitY = y + topBandHeight;
+    doc.setDrawColor(71, 85, 105);
+    doc.line(margin, splitY, pageWidth - margin, splitY);
+
+    // Second Section: Official logo (left) next to company info + Order Summary (right)
+    if (logoData) {
+      try {
+        const logoX = margin + 5;
+        const logoY = splitY + (bottomBandHeight - logoBoxSize) / 2;
+        doc.setFillColor(255, 255, 255);
+        doc.roundedRect(logoX, logoY, logoBoxSize, logoBoxSize, 2, 2, 'F');
+        doc.addImage(logoData, logoX + 0.8, logoY + 0.8, logoBoxSize - 1.6, logoBoxSize - 1.6);
+      } catch {
+        // Skip logo image if format is unsupported
+      }
+    }
+
+    let lyHead = splitY + 6.5;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(12);
+    doc.setTextColor(255, 255, 255);
+    doc.text(titleLines, infoLeftX, lyHead);
+    lyHead += titleLines.length * 4.8;
+
+    if (tagLines.length > 0) {
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7.5);
+      doc.setTextColor(253, 224, 71);
+      doc.text(tagLines, infoLeftX, lyHead);
+      lyHead += tagLines.length * 3.8;
+    }
+
+    if (addrLines.length > 0) {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.5);
+      doc.setTextColor(241, 245, 249);
+      doc.text(addrLines, infoLeftX, lyHead);
+      lyHead += addrLines.length * 3.8;
+    }
+
+    if (contactLines.length > 0) {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.5);
+      doc.setTextColor(226, 232, 240);
+      doc.text(contactLines, infoLeftX, lyHead);
+    }
+
+    // Order Summary (Right, same row)
+    const rightEdge = pageWidth - margin - 5;
+    let ryHead = splitY + 6.5;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.5);
+    doc.setTextColor(253, 224, 71);
+    doc.text(docHeading, rightEdge, ryHead, { align: 'right', maxWidth: rightColMaxW });
+
+    ryHead += 6.5;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(12);
+    doc.setTextColor(255, 255, 255);
+    doc.text(refText, rightEdge, ryHead, { align: 'right', maxWidth: rightColMaxW });
+
+    ryHead += 5;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8);
+    doc.setTextColor(241, 245, 249);
+    doc.text(datesText, rightEdge, ryHead, { align: 'right', maxWidth: rightColMaxW });
+  } else {
+    const hasLogo = Boolean(logoData);
+    const logoOffset = hasLogo ? 22 : 0;
+    const leftHeaderMaxW = contentWidth * 0.56 - logoOffset;
+    const rightHeaderMaxW = contentWidth * 0.4;
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(14);
+    const titleLines = doc.splitTextToSize(titleText, leftHeaderMaxW) as string[];
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    const taglineLines = taglineText ? (doc.splitTextToSize(taglineText, leftHeaderMaxW) as string[]) : [];
+    const combinedAddr = [addressText, contactLineText].filter(Boolean).join(' | ');
+    const addressLines = combinedAddr ? (doc.splitTextToSize(combinedAddr, leftHeaderMaxW) as string[]) : [];
+
+    const leftHeaderHeight =
+      6 + titleLines.length * 5.5 + taglineLines.length * 4.2 + addressLines.length * 4.2 + 5;
+    headerHeight = Math.max(30, leftHeaderHeight);
+
+    doc.setFillColor(15, 23, 66);
+    doc.roundedRect(margin, y, contentWidth, headerHeight, 3, 3, 'F');
+
+    if (logoData) {
+      try {
+        doc.setFillColor(255, 255, 255);
+        doc.roundedRect(pageWidth - margin - 24, y + 5, 19, 19, 2, 2, 'F');
+        doc.addImage(logoData, pageWidth - margin - 23.5, y + 5.5, 18, 18);
+      } catch {
+        // Skip logo image if data format is unsupported
+      }
+    }
+
+    let hy = y + 9;
+    doc.setTextColor(255, 255, 255);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(14);
+    doc.text(titleLines, margin + 6, hy);
+    hy += titleLines.length * 5.5;
+
+    if (taglineLines.length > 0) {
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8);
+      doc.setTextColor(253, 224, 71);
+      doc.text(taglineLines, margin + 6, hy);
+      hy += taglineLines.length * 4.2;
+    }
+
+    if (addressLines.length > 0) {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8);
+      doc.setTextColor(226, 232, 240);
+      doc.text(addressLines, margin + 6, hy);
+    }
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.5);
+    doc.setTextColor(253, 224, 71);
+    doc.text(docHeading, pageWidth - margin - 28, y + 9, {
+      align: 'right',
+      maxWidth: rightHeaderMaxW,
+    });
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(11.5);
+    doc.setTextColor(255, 255, 255);
+    doc.text(refText, pageWidth - margin - 28, y + 16, {
+      align: 'right',
+      maxWidth: rightHeaderMaxW,
+    });
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8);
+    doc.setTextColor(241, 245, 249);
+    doc.text(datesText, pageWidth - margin - 28, y + 22, {
+      align: 'right',
+      maxWidth: rightHeaderMaxW,
+    });
+  }
 
   y += headerHeight + 6;
 
@@ -313,6 +520,20 @@ export function downloadInvoicePdf({
 
   y += infoBoxHeight + 7;
 
+  const drawBodyWatermark = () => {
+    if (!cachedWatermarkPng) return;
+    try {
+      const wmSize = 104;
+      const wmX = (pageWidth - wmSize) / 2;
+      const wmY = Math.max(y + 12, (pageHeight - wmSize) / 2 + 8);
+      doc.addImage(cachedWatermarkPng, wmX, wmY, wmSize, wmSize);
+    } catch {
+      // Skip watermark if unsupported
+    }
+  };
+
+  drawBodyWatermark();
+
   // Table Header
   const colDescX = margin + 3;
   const colQtyX = margin + contentWidth - 66;
@@ -323,12 +544,12 @@ export function downloadInvoicePdf({
   const drawTableHeader = () => {
     doc.setFillColor(241, 245, 249);
     doc.rect(margin, y, contentWidth, 8, 'F');
-    doc.setDrawColor(148, 163, 184);
+    doc.setDrawColor(30, 41, 59);
     doc.line(margin, y + 8, pageWidth - margin, y + 8);
 
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8);
-    doc.setTextColor(71, 85, 105);
+    doc.setTextColor(15, 23, 42);
     doc.text('ITEM DESCRIPTION', colDescX, y + 5.5);
     doc.text('QTY', colQtyX, y + 5.5, { align: 'center' });
     doc.text('UNIT PRICE', colUnitX, y + 5.5, { align: 'right' });
@@ -342,6 +563,7 @@ export function downloadInvoicePdf({
     if (y + needed > pageHeight - 20) {
       doc.addPage();
       y = 16;
+      drawBodyWatermark();
       drawTableHeader();
     }
   };
@@ -582,16 +804,18 @@ export function downloadInvoicePdf({
   doc.text(formatPdfPHP(payments.remainingBalance), rightEnd, ty, { align: 'right' });
 
   // Footer
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8);
-  doc.setTextColor(148, 163, 184);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.5);
+  doc.setTextColor(15, 23, 42);
   doc.text(
     sanitizePdfText(`Thank you for supporting ${shop.businessName} ${shop.subBrand}!`),
     pageWidth / 2,
     pageHeight - 14,
     { align: 'center' }
   );
-  doc.setFontSize(7);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.5);
+  doc.setTextColor(71, 85, 105);
   doc.text(
     'For internal tracking and payment acknowledgment only. Not a BIR-registered invoice.',
     pageWidth / 2,
