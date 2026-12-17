@@ -20,7 +20,7 @@ let bannerPreloadInFlight = false;
 let cachedWatermarkPng: string | null = null;
 let watermarkPreloadInFlight = false;
 
-function preloadOfficialLogo(sourceUrl = OFFICIAL_LOGO_URL, isFallback = false): void {
+function preloadOfficialLogo(sourceUrl = OFFICIAL_WATERMARK_LOGO_URL, isFallback = false): void {
   if (typeof window === 'undefined' || cachedOfficialLogoPng || logoPreloadInFlight) return;
   logoPreloadInFlight = true;
   const img = new Image();
@@ -28,7 +28,7 @@ function preloadOfficialLogo(sourceUrl = OFFICIAL_LOGO_URL, isFallback = false):
   img.onload = () => {
     logoPreloadInFlight = false;
     try {
-      const size = 180;
+      const size = 240;
       const canvas = document.createElement('canvas');
       canvas.width = size;
       canvas.height = size;
@@ -48,7 +48,7 @@ function preloadOfficialLogo(sourceUrl = OFFICIAL_LOGO_URL, isFallback = false):
   img.onerror = () => {
     logoPreloadInFlight = false;
     if (!isFallback) {
-      preloadOfficialLogo('/pwa-192x192.png', true);
+      preloadOfficialLogo(OFFICIAL_LOGO_URL, true);
     }
   };
   img.src = sourceUrl;
@@ -62,8 +62,8 @@ function preloadOfficialBanner(sourceUrl = OFFICIAL_BANNER_URL): void {
   img.onload = () => {
     bannerPreloadInFlight = false;
     try {
-      const targetW = 1100;
-      const targetH = 520;
+      const targetW = img.naturalWidth || img.width || 2000;
+      const targetH = img.naturalHeight || img.height || 576;
       const canvas = document.createElement('canvas');
       canvas.width = targetW;
       canvas.height = targetH;
@@ -71,13 +71,8 @@ function preloadOfficialBanner(sourceUrl = OFFICIAL_BANNER_URL): void {
       if (!ctx) return;
       ctx.fillStyle = '#080d2e';
       ctx.fillRect(0, 0, targetW, targetH);
-      const scale = Math.max(targetW / (img.width || targetW), targetH / (img.height || targetH));
-      const drawW = (img.width || targetW) * scale;
-      const drawH = (img.height || targetH) * scale;
-      const offsetX = (targetW - drawW) / 2;
-      const offsetY = (targetH - drawH) * 0.58;
-      ctx.drawImage(img, offsetX, offsetY, drawW, drawH);
-      cachedOfficialBannerPng = canvas.toDataURL('image/png');
+      ctx.drawImage(img, 0, 0, targetW, targetH);
+      cachedOfficialBannerPng = canvas.toDataURL('image/jpeg', 0.94);
     } catch {
       // Ignore canvas security/loading errors
     }
@@ -237,118 +232,173 @@ export function downloadInvoicePdf({
   let headerHeight = 44;
 
   if (bannerData) {
-    const topBandHeight = Math.round((contentWidth * 10) / 21);
-    const logoBoxSize = 20;
-    const hasLogo = Boolean(logoData);
-    const infoLeftX = margin + (hasLogo ? 28 : 5);
+    let topBandHeight = Number(((contentWidth * 576) / 2000).toFixed(1));
+    try {
+      const props = doc.getImageProperties(bannerData);
+      if (props.width > 0 && props.height > 0) {
+        topBandHeight = Math.min(
+          60,
+          Number(((contentWidth * props.height) / props.width).toFixed(1))
+        );
+      }
+    } catch {
+      // Fall back to default 2000x576 aspect ratio
+    }
+    const gapBetween = 3.5;
 
-    const leftColMaxW = contentWidth * 0.58 - (hasLogo ? 23 : 0);
-    const rightColMaxW = contentWidth * 0.38;
-
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(12);
-    const titleLines = doc.splitTextToSize(titleText, leftColMaxW) as string[];
-
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.5);
-    const tagLines = taglineText ? (doc.splitTextToSize(taglineText, leftColMaxW) as string[]) : [];
-
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.5);
-    const addrLines = addressText ? (doc.splitTextToSize(addressText, leftColMaxW) as string[]) : [];
-    const contactLines = contactLineText
-      ? (doc.splitTextToSize(contactLineText, leftColMaxW) as string[])
-      : [];
-
-    const bottomLeftH =
-      5 +
-      titleLines.length * 4.8 +
-      tagLines.length * 3.8 +
-      addrLines.length * 3.8 +
-      contactLines.length * 3.8 +
-      4;
-    const bottomRightH = 24;
-    const bottomBandHeight = Math.max(28, bottomLeftH, bottomRightH);
-    headerHeight = topBandHeight + bottomBandHeight;
-
-    // Outer dark navy header card
-    doc.setFillColor(8, 13, 46);
-    doc.roundedRect(margin, y, contentWidth, headerHeight, 3, 3, 'F');
-
-    // First Section (Topmost): Full-width colorful banner with motto occupying entire 1st section
+    // 1. Topmost Wide Official Banner (exact natural aspect ratio)
     try {
       doc.addImage(bannerData, margin, y, contentWidth, topBandHeight);
     } catch {
       // Skip banner image if format is unsupported
     }
 
-    // Divider between topmost banner and second row
-    const splitY = y + topBandHeight;
-    doc.setDrawColor(71, 85, 105);
-    doc.line(margin, splitY, pageWidth - margin, splitY);
+    // 2. Two Parallel Dark Rounded Cards Side-by-Side (1.52fr Left / 1fr Right)
+    const rowY = y + topBandHeight + gapBetween;
+    const cardGap = 3.5;
+    const leftCardW = Number((((contentWidth - cardGap) * 1.52) / 2.52).toFixed(2));
+    const rightCardW = Number((contentWidth - cardGap - leftCardW).toFixed(2));
+    const logoBoxSize = 21.5;
+    const infoX = margin + 3.5 + logoBoxSize + 3;
+    const infoMaxW = leftCardW - (logoBoxSize + 10);
 
-    // Second Section: Official logo (left) next to company info + Order Summary (right)
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10);
+    const titleLines = doc.splitTextToSize(titleText, infoMaxW) as string[];
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.5);
+    const tagLines = taglineText ? (doc.splitTextToSize(taglineText, infoMaxW) as string[]) : [];
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.8);
+    const addrLines = addressText ? (doc.splitTextToSize(addressText, infoMaxW) as string[]) : [];
+    const phoneText = sanitizePdfText(shop.phone || '');
+    const emailText = sanitizePdfText(shop.email || '');
+    const phoneLines = phoneText ? (doc.splitTextToSize(phoneText, infoMaxW) as string[]) : [];
+    const emailLines = emailText ? (doc.splitTextToSize(emailText, infoMaxW) as string[]) : [];
+
+    const companyTextH =
+      titleLines.length * 4 +
+      (tagLines.length > 0 ? tagLines.length * 3.1 + 1.4 : 0) +
+      (addrLines.length + phoneLines.length + emailLines.length) * 3.3;
+    const cardH = Math.max(33, companyTextH + 8);
+
+    doc.setFillColor(11, 18, 36);
+    doc.roundedRect(margin, rowY, leftCardW, cardH, 2.5, 2.5, 'F');
+    doc.roundedRect(margin + leftCardW + cardGap, rowY, rightCardW, cardH, 2.5, 2.5, 'F');
+
+    // Left Card: White Square Logo Box + Company Details
     if (logoData) {
       try {
-        const logoX = margin + 5;
-        const logoY = splitY + (bottomBandHeight - logoBoxSize) / 2;
+        const logoX = margin + 3.5;
+        const logoY = rowY + (cardH - logoBoxSize) / 2;
         doc.setFillColor(255, 255, 255);
-        doc.roundedRect(logoX, logoY, logoBoxSize, logoBoxSize, 2, 2, 'F');
-        doc.addImage(logoData, logoX + 0.8, logoY + 0.8, logoBoxSize - 1.6, logoBoxSize - 1.6);
+        doc.roundedRect(logoX, logoY, logoBoxSize, logoBoxSize, 1.5, 1.5, 'F');
+        doc.addImage(logoData, logoX + 1, logoY + 1, logoBoxSize - 2, logoBoxSize - 2);
       } catch {
         // Skip logo image if format is unsupported
       }
     }
 
-    let lyHead = splitY + 6.5;
+    let lyHead = rowY + (cardH - companyTextH) / 2 + 2.8;
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(12);
+    doc.setFontSize(10);
     doc.setTextColor(255, 255, 255);
-    doc.text(titleLines, infoLeftX, lyHead);
-    lyHead += titleLines.length * 4.8;
+    doc.text(titleLines, infoX, lyHead);
+    lyHead += titleLines.length * 4;
 
     if (tagLines.length > 0) {
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(7.5);
-      doc.setTextColor(253, 224, 71);
-      doc.text(tagLines, infoLeftX, lyHead);
-      lyHead += tagLines.length * 3.8;
+      doc.setFontSize(6.5);
+      doc.setTextColor(252, 211, 77);
+      doc.text(tagLines, infoX, lyHead);
+      lyHead += tagLines.length * 3.1 + 1.4;
     }
 
     if (addrLines.length > 0) {
       doc.setFont('helvetica', 'normal');
-      doc.setFontSize(7.5);
+      doc.setFontSize(6.8);
       doc.setTextColor(241, 245, 249);
-      doc.text(addrLines, infoLeftX, lyHead);
-      lyHead += addrLines.length * 3.8;
+      doc.text(addrLines, infoX, lyHead);
+      lyHead += addrLines.length * 3.3;
     }
 
-    if (contactLines.length > 0) {
+    if (phoneLines.length > 0) {
       doc.setFont('helvetica', 'normal');
-      doc.setFontSize(7.5);
+      doc.setFontSize(6.8);
       doc.setTextColor(226, 232, 240);
-      doc.text(contactLines, infoLeftX, lyHead);
+      doc.text(phoneLines, infoX, lyHead);
+      lyHead += phoneLines.length * 3.3;
     }
 
-    // Order Summary (Right, same row)
-    const rightEdge = pageWidth - margin - 5;
-    let ryHead = splitY + 6.5;
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8.5);
-    doc.setTextColor(253, 224, 71);
-    doc.text(docHeading, rightEdge, ryHead, { align: 'right', maxWidth: rightColMaxW });
+    if (emailLines.length > 0) {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(6.8);
+      doc.setTextColor(186, 230, 253);
+      doc.text(emailLines, infoX, lyHead);
+    }
 
-    ryHead += 6.5;
+    // Right Card: Order Summary & Payment Note with Aligned Key-Value Rows
+    const rightCardX = margin + leftCardW + cardGap;
+    const rightEdge = rightCardX + rightCardW - 3.5;
+    const rightInnerW = rightCardW - 7;
+    let ryHead = rowY + 6.5;
+
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(12);
+    doc.setFontSize(7.2);
+    doc.setTextColor(252, 211, 77);
+    doc.text(docHeading, rightCardX + 3.5, ryHead, { maxWidth: rightInnerW });
+
+    ryHead += 5.5;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(11.5);
     doc.setTextColor(255, 255, 255);
-    doc.text(refText, rightEdge, ryHead, { align: 'right', maxWidth: rightColMaxW });
+    doc.text(refText, rightCardX + 3.5, ryHead, { maxWidth: rightInnerW });
 
-    ryHead += 5;
+    const dividerY = rowY + cardH - 15;
+    doc.setDrawColor(51, 65, 85);
+    doc.line(rightCardX + 3.5, dividerY, rightEdge, dividerY);
+
+    let kvY = dividerY + 4.1;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7);
+    doc.setTextColor(203, 213, 225);
+    doc.text('Order Date', rightCardX + 3.5, kvY);
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8);
-    doc.setTextColor(241, 245, 249);
-    doc.text(datesText, rightEdge, ryHead, { align: 'right', maxWidth: rightColMaxW });
+    doc.setTextColor(255, 255, 255);
+    doc.text(sanitizePdfText(formatCompactDate(customer.orderDate)), rightEdge, kvY, {
+      align: 'right',
+    });
+
+    kvY += 3.9;
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(203, 213, 225);
+    doc.text('Due Date', rightCardX + 3.5, kvY);
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(255, 255, 255);
+    doc.text(sanitizePdfText(formatCompactDate(customer.dueDate)), rightEdge, kvY, {
+      align: 'right',
+    });
+
+    kvY += 3.9;
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(203, 213, 225);
+    doc.text('Status', rightCardX + 3.5, kvY);
+    doc.setFont('helvetica', 'bold');
+    if (isCompletedOrDelivered) {
+      doc.setTextColor(134, 239, 172);
+    } else {
+      doc.setTextColor(253, 230, 138);
+    }
+    doc.text(
+      sanitizePdfText(isCompletedOrDelivered ? 'Completed & Paid in Full' : orderStatus || 'Quoted'),
+      rightEdge,
+      kvY,
+      { align: 'right', maxWidth: rightInnerW - 14 }
+    );
+
+    headerHeight = topBandHeight + gapBetween + cardH;
   } else {
     const hasLogo = Boolean(logoData);
     const logoOffset = hasLogo ? 22 : 0;

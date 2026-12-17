@@ -10,7 +10,6 @@ import {
 } from '../types/printshop';
 import { formatCompactDate, formatPHP, resolveOrderPayments } from '../utils/formatters';
 import { downloadInvoicePdf } from '../utils/pdfInvoice';
-import { BrandLogoMark } from './BrandBanner';
 
 const ORDER_STATUSES: OrderStatus[] = [
   'Quoted (Pending DP)',
@@ -441,73 +440,106 @@ export const InvoiceView: React.FC<InvoiceViewProps> = ({
 
       {/* Printable Invoice Sheet */}
       <article className="print-only-sheet relative overflow-hidden mx-auto max-w-[820px] rounded-xl border border-slate-300 bg-white p-5 shadow-xs sm:p-8 md:p-10 print:p-0">
-        {/* Press & Pixel Logo Watermark */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none select-none absolute inset-x-0 top-48 bottom-14 z-0 flex items-center justify-center overflow-hidden"
-        >
-          <img
-            src={shop.customLogoDataUrl || OFFICIAL_WATERMARK_LOGO_URL}
-            alt=""
-            referrerPolicy="no-referrer"
-            className="w-[320px] max-w-[68%] sm:w-[400px] object-contain opacity-[0.075] mix-blend-multiply"
-          />
-        </div>
-
-        <header className="relative z-10 overflow-hidden rounded-xl border border-slate-900/20 bg-[#080d2e] text-white print:[print-color-adjust:exact]">
-          {/* First Section (Topmost): Full-Width Colorful Press & Pixel Banner with Motto */}
-          <div className="w-full overflow-hidden bg-[#080d2e]">
+        <header className="relative z-10 space-y-3 print:space-y-2.5 print:[print-color-adjust:exact]">
+          {/* First Section (Topmost): Wide Official Press & Pixel Banner with Motto */}
+          <div className="w-full overflow-hidden rounded-xl border border-slate-900/15 bg-[#080d2e] shadow-xs">
             <img
               src={shop.customBannerDataUrl || OFFICIAL_BANNER_URL}
               alt={`${shop.businessName} ${shop.subBrand} — ${shop.tagline}`}
               referrerPolicy="no-referrer"
-              className="block w-full aspect-[21/10] object-cover object-[center_58%]"
+              className="block h-auto w-full object-contain"
             />
           </div>
 
-          {/* Second Section (Below Banner): Official Logo + Company Info + Order Summary in Same Row */}
-          <div className="flex flex-col justify-between gap-4 border-t border-white/20 bg-[#070b28] px-5 py-4 sm:flex-row sm:items-center sm:gap-6 sm:px-6 print:flex-row print:items-center print:px-5 print:py-3.5">
-            <div className="flex min-w-0 items-center gap-3.5 sm:gap-4">
-              <BrandLogoMark
-                customLogoUrl={shop.customLogoDataUrl}
-                className="h-16 w-16 shrink-0 border-2 border-white/30 shadow-md sm:h-20 sm:w-20 print:h-16 print:w-16"
-              />
-              <div className="min-w-0 space-y-0.5">
-                <h1 className="font-display break-words text-xl font-extrabold tracking-wide text-white sm:text-2xl">
+          {/* Second Section: Two Dark Rounded Cards Side-by-Side (Parallel) */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1.52fr_1fr] sm:items-stretch print:grid-cols-[1.52fr_1fr] print:items-stretch print:gap-3">
+            {/* Left Card: Official White Logo Box + Company Information */}
+            <div className="flex min-w-0 items-center gap-3 rounded-xl bg-[#0b1224] p-3.5 text-white shadow-xs md:gap-3.5 md:p-4 print:gap-3.5 print:p-4">
+              <div className="flex h-[74px] w-[74px] shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white p-1.5 md:h-[86px] md:w-[86px] print:h-[84px] print:w-[84px]">
+                <img
+                  src={shop.customLogoDataUrl || OFFICIAL_WATERMARK_LOGO_URL}
+                  alt={`${shop.businessName} ${shop.subBrand} logo`}
+                  referrerPolicy="no-referrer"
+                  className="h-full w-full object-contain"
+                />
+              </div>
+
+              <div className="min-w-0 flex-1 space-y-0.5 text-left">
+                <h1 className="font-display break-words text-[15px] font-extrabold tracking-wide text-white leading-tight md:text-[17px] print:text-[17px]">
                   {shop.businessName} {shop.subBrand}
                 </h1>
-                <p className="break-words text-xs font-extrabold tracking-wider text-amber-300 uppercase">
+                <p className="break-words text-[10px] font-extrabold tracking-[0.06em] text-amber-300 uppercase leading-snug md:text-[11px] print:text-[11px]">
                   {shop.tagline}
                 </p>
-                <p className="mt-1 break-words text-[13px] font-semibold text-slate-100">
-                  {shop.address}
-                </p>
-                {(shop.phone || shop.email) && (
-                  <p className="break-words text-[13px] font-semibold text-slate-200">
-                    {[shop.phone, shop.email].filter(Boolean).join(' · ')}
-                  </p>
-                )}
+                <div className="space-y-0.5 pt-1 text-[10.5px] font-medium text-slate-100 leading-snug md:text-[12px] print:text-[12px]">
+                  <p className="break-words">{shop.address}</p>
+                  {shop.phone && <p className="break-words tabular-nums">{shop.phone}</p>}
+                  {shop.email && (
+                    <p className="break-all text-sky-200 sm:break-words print:break-words">
+                      {shop.email}
+                    </p>
+                  )}
+                </div>
               </div>
             </div>
 
-            <div className="shrink-0 text-left sm:text-right print:text-right">
-              <div className="text-[13px] font-extrabold tracking-wider text-amber-300 uppercase">
-                {documentType === 'Quotation'
-                  ? 'ORDER SUMMARY & PAYMENT NOTE'
-                  : 'ACKNOWLEDGEMENT RECEIPT'}
+            {/* Right Card: Order Summary & Payment Note */}
+            <div className="flex min-w-0 flex-col justify-between rounded-xl bg-[#0b1224] p-3.5 text-white shadow-xs md:p-4 print:p-4">
+              <div>
+                <div className="text-[10.5px] font-extrabold tracking-wider text-amber-300 uppercase md:text-[11.5px] print:text-[11.5px]">
+                  {documentType === 'Quotation'
+                    ? 'ORDER SUMMARY & PAYMENT NOTE'
+                    : 'ACKNOWLEDGEMENT RECEIPT'}
+                </div>
+                <div className="mt-1 font-mono text-lg font-extrabold text-white tabular-nums md:text-xl print:text-xl">
+                  #{invoiceNumber}
+                </div>
               </div>
-              <div className="mt-1 font-mono text-xl font-extrabold text-white tabular-nums sm:text-2xl">
-                #{invoiceNumber}
-              </div>
-              <div className="mt-1 text-[13px] font-bold text-slate-100 tabular-nums">
-                Date: {formatCompactDate(customer.orderDate)} · Due: {formatCompactDate(customer.dueDate)}
+
+              <div className="mt-2.5 space-y-1 border-t border-white/15 pt-2 text-[11px] md:text-xs print:text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-medium text-slate-300">Order Date</span>
+                  <span className="font-bold text-white tabular-nums">
+                    {formatCompactDate(customer.orderDate)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-medium text-slate-300">Due Date</span>
+                  <span className="font-bold text-white tabular-nums">
+                    {formatCompactDate(customer.dueDate)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-medium text-slate-300">Status</span>
+                  <span
+                    className={`text-right font-bold ${
+                      isCompletedOrDelivered ? 'text-emerald-300' : 'text-amber-200'
+                    }`}
+                  >
+                    {isCompletedOrDelivered ? 'Completed & Paid in Full' : orderStatus}
+                  </span>
+                </div>
               </div>
             </div>
           </div>
         </header>
 
-        {/* Client & Fulfillment Grid */}
-        <section className="relative z-10 grid grid-cols-1 gap-4 border-b border-slate-300 py-5 sm:grid-cols-2 print:grid-cols-2">
+        {/* Body Content Wrapper with Centered Press & Pixel Logo Watermark */}
+        <div className="relative">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none select-none absolute inset-0 z-0 flex items-center justify-center overflow-hidden"
+          >
+            <img
+              src={shop.customLogoDataUrl || OFFICIAL_WATERMARK_LOGO_URL}
+              alt=""
+              referrerPolicy="no-referrer"
+              className="w-[320px] max-w-[68%] sm:w-[400px] object-contain opacity-[0.075] mix-blend-multiply"
+            />
+          </div>
+
+          {/* Client & Fulfillment Grid */}
+          <section className="relative z-10 grid grid-cols-1 gap-4 border-b border-slate-300 py-5 sm:grid-cols-2 print:grid-cols-2">
           <div className="min-w-0 rounded-lg border border-slate-300 bg-slate-50/80 p-4">
             <div className="text-xs font-extrabold tracking-wider text-slate-700 uppercase">
               Billed To
@@ -560,10 +592,10 @@ export const InvoiceView: React.FC<InvoiceViewProps> = ({
               <table className="w-full min-w-[460px] border-collapse text-left print:min-w-0">
                 <thead>
                   <tr className="border-b-2 border-slate-800 bg-slate-100/85 text-xs font-extrabold tracking-wider text-slate-900 uppercase">
-                    <th className="px-3 py-3">Item Description</th>
-                    <th className="px-2 py-3 text-center">Qty</th>
-                    <th className="px-2 py-3 text-right">Unit Price</th>
-                    <th className="px-3 py-3 text-right">Amount</th>
+                    <th className="w-[52%] px-3 py-3">Item Description</th>
+                    <th className="w-[10%] px-2 py-3 text-center">Qty</th>
+                    <th className="w-[19%] px-2 py-3 text-right">Unit Price</th>
+                    <th className="w-[19%] px-3 py-3 text-right">Amount</th>
                   </tr>
                 </thead>
               <tbody className="divide-y divide-slate-300 text-sm">
@@ -731,6 +763,7 @@ export const InvoiceView: React.FC<InvoiceViewProps> = ({
             For internal tracking and payment acknowledgment only. Not a BIR-registered invoice.
           </div>
         </footer>
+        </div>
       </article>
     </div>
   );

@@ -5,7 +5,7 @@ import { MASTER_CATALOG_ENTRIES, MASTER_ENTRY_MAP, masterEntryToCatalogItem } fr
 export const OFFICIAL_LOGO_URL = '/assets/aistudio/1794104651076_b22ccdbe.jpg';
 export const OFFICIAL_WATERMARK_LOGO_URL = '/pwa-512x512.png';
 export const OFFICIAL_BANNER_URL =
-  '/assets/aistudio/Untitled__Poster___Facebook_Cover__20261124_025828_0000_e479211f.png';
+  '/assets/aistudio/7e3fc3f4-f6db-431c-bbc3-b940cd52718b_fe6f39be.jpeg';
 
 export const PRODUCT_CATEGORIES: ProductCategory[] = [
   'Mugs',
