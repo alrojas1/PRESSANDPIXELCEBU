@@ -16,7 +16,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { OFFICIAL_BANNER_URL } from '../data/defaultCatalog';
-import { CatalogItem, SavedOrder, ShopProfile } from '../types/printshop';
+import { CatalogItem, SavedOrder, ShopProfile, SupplyItem } from '../types/printshop';
 import { getLocalDateISO } from '../utils/formatters';
 import {
   CalendarEventSummary,
@@ -32,6 +32,7 @@ interface ShopSettingsViewProps {
   shop: ShopProfile;
   catalog: CatalogItem[];
   orders: SavedOrder[];
+  supplies?: SupplyItem[];
   activeSession: ActiveSessionState;
   authUser: User | null;
   hasWorkspaceToken: boolean;
@@ -102,6 +103,7 @@ export const ShopSettingsView: React.FC<ShopSettingsViewProps> = ({
   shop,
   catalog,
   orders,
+  supplies = [],
   activeSession,
   authUser,
   hasWorkspaceToken,
@@ -175,6 +177,7 @@ export const ShopSettingsView: React.FC<ShopSettingsViewProps> = ({
       shop,
       catalog,
       orders,
+      supplies,
       session: activeSession,
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
@@ -186,7 +189,7 @@ export const ShopSettingsView: React.FC<ShopSettingsViewProps> = ({
     link.click();
     document.body.removeChild(link);
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    setBackupNotice('Exported full backup including settings, inventory, orders & active draft.');
+    setBackupNotice('Exported full backup including settings, inventory, supplies, orders & active draft.');
   };
 
   const handleRestoreBackupFile = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -196,7 +199,10 @@ export const ShopSettingsView: React.FC<ShopSettingsViewProps> = ({
     reader.onload = () => {
       try {
         const parsed = JSON.parse(String(reader.result)) as WorkspaceBackupPayload;
-        if (parsed && (parsed.shop || parsed.catalog || parsed.orders || parsed.session)) {
+        if (
+          parsed &&
+          (parsed.shop || parsed.catalog || parsed.orders || parsed.supplies || parsed.session)
+        ) {
           onRestoreFullBackup(parsed);
           setBackupNotice('Backup restored and saved automatically.');
         } else {

@@ -75,6 +75,8 @@ interface SupplyDraftState extends Record<string, unknown> {
   openedDate: string;
   status: SupplyStatus;
   notes: string;
+  showForm: boolean;
+  editState: SupplyEditState | null;
 }
 
 interface SupplyEditState {
@@ -123,6 +125,8 @@ function createDefaultDraft(): SupplyDraftState {
     openedDate: today,
     status: firstPreset.defaultStatus,
     notes: firstPreset.defaultNotes,
+    showForm: false,
+    editState: null,
   };
 }
 
@@ -152,8 +156,26 @@ export const SuppliesView: React.FC<SuppliesViewProps> = ({
     'supplies_v1',
     createDefaultDraft()
   );
-  const [showForm, setShowForm] = useState<boolean>(false);
-  const [editState, setEditState] = useState<SupplyEditState | null>(null);
+  const showForm = Boolean(draft.showForm);
+  const editState = (draft.editState ?? null) as SupplyEditState | null;
+  const setShowForm = (updater: boolean | ((prev: boolean) => boolean)) => {
+    setDraft((prev) => ({
+      ...prev,
+      showForm: typeof updater === 'function' ? updater(Boolean(prev.showForm)) : updater,
+    }));
+  };
+  const setEditState = (
+    updater:
+      | SupplyEditState
+      | null
+      | ((prev: SupplyEditState | null) => SupplyEditState | null)
+  ) => {
+    setDraft((prev) => {
+      const current = (prev.editState ?? null) as SupplyEditState | null;
+      const next = typeof updater === 'function' ? updater(current) : updater;
+      return { ...prev, editState: next };
+    });
+  };
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
 
   const today = getTodayLocalDateStr();
@@ -293,7 +315,7 @@ export const SuppliesView: React.FC<SuppliesViewProps> = ({
     const oDate =
       draft.status === 'In Stock (Sealed)' ? draft.openedDate : draft.openedDate || pDate;
     const newItem: SupplyItem = {
-      id: `sup-${Date.now()}`,
+      id: `sup-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       itemName: name,
       category: draft.category,
       variantColor: resolvedColor,
@@ -334,7 +356,7 @@ export const SuppliesView: React.FC<SuppliesViewProps> = ({
     const total = getSupplyTotalUnits(oldItem);
     const freshItem: SupplyItem = {
       ...oldItem,
-      id: `sup-${Date.now()}`,
+      id: `sup-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       remainingUnits: total,
       purchaseDate: today,
       openedDate: today,
@@ -431,11 +453,14 @@ export const SuppliesView: React.FC<SuppliesViewProps> = ({
 
     let finalStatus = editState.status;
     let finalFinished = editState.finishedDate;
-    if (remainingUnits === 0 && finalStatus !== 'Finished / Empty') {
+    let finalRemaining = remainingUnits;
+    if (finalStatus === 'Finished / Empty') {
+      finalRemaining = 0;
+      if (!finalFinished) finalFinished = today;
+    } else if (finalRemaining === 0) {
       finalStatus = 'Finished / Empty';
       if (!finalFinished) finalFinished = today;
-    } else if (remainingUnits > 0 && finalStatus === 'Finished / Empty') {
-      finalStatus = 'In Use (Opened)';
+    } else {
       finalFinished = '';
     }
 
@@ -448,7 +473,7 @@ export const SuppliesView: React.FC<SuppliesViewProps> = ({
       packCount: packs,
       unitsPerPack,
       innerUnit: editState.innerUnit,
-      remainingUnits,
+      remainingUnits: finalRemaining,
       costPerPack: Math.max(0, Number(editState.costPerPack) || 0),
       supplier: editState.supplier.trim(),
       purchaseDate: editState.purchaseDate || today,
@@ -621,6 +646,7 @@ export const SuppliesView: React.FC<SuppliesViewProps> = ({
                   <button
                     type="button"
                     onClick={() => {
+                      setEditState(null);
                       const preset = SUPPLY_QUICK_PRESETS.find((p) => p.variantColor === color);
                       if (preset) applyPreset(preset.id);
                       setShowForm(true);
@@ -970,21 +996,19 @@ export const SuppliesView: React.FC<SuppliesViewProps> = ({
 
             <label className="flex flex-col gap-1">
               <span className="text-xs font-semibold text-slate-700">Supplier</span>
-              <select
-                value={
-                  SUPPLY_SUPPLIER_OPTIONS.includes(draft.supplier)
-                    ? draft.supplier
-                    : SUPPLY_SUPPLIER_OPTIONS[0]
-                }
+              <input
+                type="text"
+                list="ppc-supply-suppliers"
+                placeholder="Select or type supplier"
+                value={draft.supplier}
                 onChange={(e) => setDraft((prev) => ({ ...prev, supplier: e.target.value }))}
-                className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none cursor-pointer"
-              >
+                className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
+              />
+              <datalist id="ppc-supply-suppliers">
                 {SUPPLY_SUPPLIER_OPTIONS.map((sup) => (
-                  <option key={sup} value={sup}>
-                    {sup}
-                  </option>
+                  <option key={sup} value={sup} />
                 ))}
-              </select>
+              </datalist>
             </label>
           </div>
 
@@ -1414,7 +1438,6 @@ export const SuppliesView: React.FC<SuppliesViewProps> = ({
                       <input
                         type="number"
                         min={0}
-                        max={editTotalUnits}
                         value={editState.remainingUnits}
                         onChange={(e) =>
                           setEditState((prev) => prev && { ...prev, remainingUnits: e.target.value })
@@ -1433,9 +1456,20 @@ export const SuppliesView: React.FC<SuppliesViewProps> = ({
                           const nextStatus = e.target.value as SupplyStatus;
                           setEditState((prev) => {
                             if (!prev) return null;
+                            const prevTotal =
+                              Math.max(1, Math.round(Number(prev.packCount) || 1)) *
+                              Math.max(1, Math.round(Number(prev.unitsPerPack) || 1));
+                            const currentRem = Number(prev.remainingUnits) || 0;
+                            let nextRem = prev.remainingUnits;
+                            if (nextStatus === 'Finished / Empty') {
+                              nextRem = '0';
+                            } else if (currentRem === 0) {
+                              nextRem = String(prevTotal);
+                            }
                             return {
                               ...prev,
                               status: nextStatus,
+                              remainingUnits: nextRem,
                               openedDate:
                                 nextStatus === 'In Stock (Sealed)'
                                   ? ''
@@ -1532,6 +1566,7 @@ export const SuppliesView: React.FC<SuppliesViewProps> = ({
                       </span>
                       <input
                         type="text"
+                        list="ppc-supply-suppliers-edit"
                         placeholder="Supplier name or store"
                         value={editState.supplier}
                         onChange={(e) =>
@@ -1539,6 +1574,11 @@ export const SuppliesView: React.FC<SuppliesViewProps> = ({
                         }
                         className="rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-900"
                       />
+                      <datalist id="ppc-supply-suppliers-edit">
+                        {SUPPLY_SUPPLIER_OPTIONS.map((sup) => (
+                          <option key={sup} value={sup} />
+                        ))}
+                      </datalist>
                     </label>
 
                     <label className="flex flex-col gap-0.5">
@@ -1561,7 +1601,10 @@ export const SuppliesView: React.FC<SuppliesViewProps> = ({
                   <div className="flex flex-wrap items-center justify-between gap-2 border-t border-blue-200 pt-3">
                     <button
                       type="button"
-                      onClick={() => onDeleteSupply(item.id)}
+                      onClick={() => {
+                        setEditState(null);
+                        onDeleteSupply(item.id);
+                      }}
                       className="inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50 cursor-pointer"
                     >
                       <Trash2 className="h-3.5 w-3.5" />

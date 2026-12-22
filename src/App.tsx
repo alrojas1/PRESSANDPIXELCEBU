@@ -43,6 +43,7 @@ import {
   SupplyItem,
 } from './types/printshop';
 import {
+  clearDocMetaCache,
   deleteCatalogItemFromCloud,
   deleteOrderFromCloud,
   deleteSupplyFromCloud,
@@ -53,7 +54,9 @@ import {
   pushOrderToCloud,
   pushShopProfileToCloud,
   pushSupplyToCloud,
+  subscribeCloudCatalog,
   subscribeCloudOrders,
+  subscribeCloudShopProfile,
   subscribeCloudSupplies,
 } from './utils/firestoreSync';
 import {
@@ -124,6 +127,7 @@ const VALID_TABS: ActiveTab[] = [
 ];
 const PENDING_CATALOG_SYNC_KEY = 'ppc_sub_pending_catalog_v2';
 const PENDING_CATALOG_DELETES_KEY = 'ppc_sub_pending_catalog_deletes_v2';
+const REMOVED_CATALOG_KEY = 'ppc_sub_removed_catalog_v2';
 const PENDING_ORDER_SYNC_KEY = 'ppc_sub_pending_orders_v2';
 const PENDING_SUPPLY_SYNC_KEY = 'ppc_sub_pending_supplies_v2';
 const PENDING_SHOP_SYNC_KEY = 'ppc_sub_pending_shop_v2';
@@ -171,6 +175,22 @@ function queuePendingDeletedCatalogId(itemId: string): void {
 
 function clearPendingDeletedCatalogId(itemId: string): void {
   clearPendingId(PENDING_CATALOG_DELETES_KEY, itemId);
+}
+
+function getRemovedCatalogIds(): string[] {
+  return getPendingIdList(REMOVED_CATALOG_KEY);
+}
+
+function addRemovedCatalogId(itemId: string): void {
+  queuePendingId(REMOVED_CATALOG_KEY, itemId);
+}
+
+function clearRemovedCatalogId(itemId: string): void {
+  clearPendingId(REMOVED_CATALOG_KEY, itemId);
+}
+
+function clearAllRemovedCatalogIds(): void {
+  writeStorageJson(REMOVED_CATALOG_KEY, [], true);
 }
 
 function getPendingOrderSyncIds(): string[] {
@@ -362,12 +382,13 @@ function normalizeCatalogItems(rawList: CatalogItem[]): CatalogItem[] {
     // Ignore storage access errors
   }
 
-  // Append any newly added Master Reference (v13 Sync) items not yet in stored catalog
-  const missingMasterItems = MASTER_CATALOG_ENTRIES.filter((m) => !seenIds.has(m.id)).map(
-    masterEntryToCatalogItem
-  );
+  const removedIds = new Set(getRemovedCatalogIds());
+  // Append any newly added Master Reference (v13 Sync) items not yet in stored catalog (unless explicitly deleted)
+  const missingMasterItems = MASTER_CATALOG_ENTRIES.filter(
+    (m) => !seenIds.has(m.id) && !removedIds.has(m.id)
+  ).map(masterEntryToCatalogItem);
 
-  return [...normalized, ...missingMasterItems];
+  return [...normalized.filter((item) => !removedIds.has(item.id)), ...missingMasterItems];
 }
 
 export default function App() {
@@ -430,7 +451,7 @@ export default function App() {
     try {
       const alreadySeeded = localStorage.getItem(STORAGE_KEYS.SUPPLIES_SEEDED);
       if (!alreadySeeded) {
-        const seeded = createStarterSupplies();
+        const seeded = createStarterSupplies('2026-12-01T00:00:00.000Z');
         seededInitialSuppliesRef.current = true;
         localStorage.setItem(STORAGE_KEYS.SUPPLIES_SEEDED, 'true');
         return seeded;
@@ -878,6 +899,8 @@ export default function App() {
     let cancelled = false;
     let unsubscribeOrders: (() => void) | undefined;
     let unsubscribeSupplies: (() => void) | undefined;
+    let unsubscribeCatalog: (() => void) | undefined;
+    let unsubscribeShop: (() => void) | undefined;
     let bootstrapRetryTimer: number | null = null;
     let bootstrapAttempts = 0;
 
@@ -995,6 +1018,7 @@ export default function App() {
       if (!navigator.onLine || cancelled) return;
       await flushPendingOrderDeletions(authUser.uid);
       await flushPendingCatalogDeletions(authUser.uid);
+      await flushPendingSupplyDeletions(authUser.uid);
       if (cancelled) return;
 
       const snapshot = snap ?? (await fetchCloudWorkspaceSnapshot(authUser.uid));
@@ -1047,16 +1071,22 @@ export default function App() {
 
       const pendingSupplyIds = new Set(getPendingSupplySyncIds());
       const cloudSuppliesById = new Map(snapshot.supplies.map((s) => [s.id, s]));
-      for (const ls of latestSnapshotRef.current.supplies) {
-        const cs = cloudSuppliesById.get(ls.id);
-        const localTs = Date.parse(ls.updatedAt || ls.createdAt || '') || 0;
-        const cloudTs = cs ? Date.parse(cs.updatedAt || cs.createdAt || '') || 0 : -1;
-        if (pendingSupplyIds.has(ls.id) || !cs || localTs > cloudTs) {
-          try {
-            await pushSupplyToCloud(authUser.uid, ls);
-            clearPendingSupplySyncId(ls.id);
-          } catch {
-            queuePendingSupplySyncId(ls.id);
+      const skipSeededStarterPush =
+        seededInitialSuppliesRef.current &&
+        !userMutatedRef.current.supplies &&
+        snapshot.supplies.length > 0;
+      if (!skipSeededStarterPush) {
+        for (const ls of latestSnapshotRef.current.supplies) {
+          const cs = cloudSuppliesById.get(ls.id);
+          const localTs = Date.parse(ls.updatedAt || ls.createdAt || '') || 0;
+          const cloudTs = cs ? Date.parse(cs.updatedAt || cs.createdAt || '') || 0 : -1;
+          if (pendingSupplyIds.has(ls.id) || !cs || localTs > cloudTs) {
+            try {
+              await pushSupplyToCloud(authUser.uid, ls);
+              clearPendingSupplySyncId(ls.id);
+            } catch {
+              queuePendingSupplySyncId(ls.id);
+            }
           }
         }
       }
@@ -1103,79 +1133,93 @@ export default function App() {
             .catch(() => setPendingShopSync(true));
         }
 
-        const pendingCatalogSet = new Set(getPendingCatalogSyncIds());
-        const deletedCatalogSet = new Set(getPendingDeletedCatalogIds());
-        if (snap.catalogOverrides.length > 0 && !userMutatedRef.current.catalog) {
+        const mergeCatalogOverrides = (
+          prevCatalog: CatalogItem[],
+          cloudOverrides: Partial<CatalogItem>[]
+        ): CatalogItem[] => {
+          const pendingCatalogSet = new Set(getPendingCatalogSyncIds());
+          const deletedCatalogSet = new Set([
+            ...getPendingDeletedCatalogIds(),
+            ...getRemovedCatalogIds(),
+          ]);
           const overrideMap = new Map(
-            snap.catalogOverrides
+            cloudOverrides
               .filter((c) => c.id && !deletedCatalogSet.has(c.id))
               .map((c) => [c.id!, c])
           );
-          commitCatalog((prev) => {
-            const seen = new Set<string>();
-            const merged = prev
-              .filter((item) => !deletedCatalogSet.has(item.id))
-              .map((item) => {
-                seen.add(item.id);
-                if (pendingCatalogSet.has(item.id)) return item;
-                const ov = overrideMap.get(item.id);
-                if (!ov) return item;
-                const master = MASTER_ENTRY_MAP.get(item.id);
-                const isCloudLegacyRate =
-                  (item.id === 'rock-photo-large' &&
-                    ov.directRetail === 320 &&
-                    ov.directMinFloor === 333) ||
-                  (item.id === 'metal-sheet-frame-l34' &&
-                    ov.directRetail === 240 &&
-                    ov.directMinFloor === 252) ||
-                  (item.id === 'mousepad-gaming-3mm' && ov.directRetail === 210);
-                const isCloudZeroMasterCost =
-                  Boolean(master && master.totalUnitCost > 0) &&
-                  ov.cost !== undefined &&
-                  (typeof ov.cost !== 'number' || !Number.isFinite(ov.cost) || ov.cost <= 0);
-                if (isCloudLegacyRate || isCloudZeroMasterCost) {
-                  queuePendingCatalogSyncId(item.id);
-                  return {
-                    ...item,
-                    ...ov,
-                    directRetail: isCloudLegacyRate && master ? master.directRetail : ov.directRetail ?? item.directRetail,
-                    cost: isCloudZeroMasterCost && master ? master.totalUnitCost : ov.cost ?? item.cost,
-                    blankCost:
-                      typeof ov.blankCost === 'number' && ov.blankCost > 0
-                        ? ov.blankCost
-                        : item.blankCost,
-                  };
-                }
-                return { ...item, ...ov };
-              });
-            for (const ov of snap.catalogOverrides) {
-              if (ov.id && !deletedCatalogSet.has(ov.id) && !seen.has(ov.id) && ov.name) {
-                merged.unshift({
-                  id: ov.id,
-                  name: ov.name,
-                  category: (ov.category as CatalogItem['category']) || 'Custom',
-                  unitLabel: ov.unitLabel || 'pc',
-                  cost: Number(ov.cost) || 0,
-                  blankCost: ov.blankCost,
-                  defaultQty: Number(ov.defaultQty) || 1,
-                  manualPrice: ov.manualPrice ?? null,
-                  stockQty: Number(ov.stockQty) || 0,
-                  lowStockThreshold: Number(ov.lowStockThreshold) || 5,
-                  soldCount: Number(ov.soldCount) || 0,
-                  isCustom: Boolean(ov.isCustom),
-                  masterSection: ov.masterSection,
-                  directRetail: ov.directRetail,
-                  directMinFloor: ov.directMinFloor,
-                  resellerBuy1_9: ov.resellerBuy1_9,
-                  resellerBuy10_50: ov.resellerBuy10_50,
-                  resellerBuy51Plus: ov.resellerBuy51Plus,
-                  resellerMinFloor: ov.resellerMinFloor,
-                  mandatoryMsrp: ov.mandatoryMsrp,
-                });
+          const seen = new Set<string>();
+          const merged = prevCatalog
+            .filter((item) => !deletedCatalogSet.has(item.id))
+            .map((item) => {
+              seen.add(item.id);
+              if (pendingCatalogSet.has(item.id)) return item;
+              const ov = overrideMap.get(item.id);
+              if (!ov) return item;
+              const master = MASTER_ENTRY_MAP.get(item.id);
+              const isCloudLegacyRate =
+                (item.id === 'rock-photo-large' &&
+                  ov.directRetail === 320 &&
+                  ov.directMinFloor === 333) ||
+                (item.id === 'metal-sheet-frame-l34' &&
+                  ov.directRetail === 240 &&
+                  ov.directMinFloor === 252) ||
+                (item.id === 'mousepad-gaming-3mm' && ov.directRetail === 210);
+              const isCloudZeroMasterCost =
+                Boolean(master && master.totalUnitCost > 0) &&
+                ov.cost !== undefined &&
+                (typeof ov.cost !== 'number' || !Number.isFinite(ov.cost) || ov.cost <= 0);
+              if (isCloudLegacyRate || isCloudZeroMasterCost) {
+                queuePendingCatalogSyncId(item.id);
+                return {
+                  ...item,
+                  ...ov,
+                  directRetail:
+                    isCloudLegacyRate && master
+                      ? master.directRetail
+                      : ov.directRetail ?? item.directRetail,
+                  cost:
+                    isCloudZeroMasterCost && master
+                      ? master.totalUnitCost
+                      : ov.cost ?? item.cost,
+                  blankCost:
+                    typeof ov.blankCost === 'number' && ov.blankCost > 0
+                      ? ov.blankCost
+                      : item.blankCost,
+                };
               }
+              return { ...item, ...ov };
+            });
+          for (const ov of cloudOverrides) {
+            if (ov.id && !deletedCatalogSet.has(ov.id) && !seen.has(ov.id) && ov.name) {
+              merged.unshift({
+                id: ov.id,
+                name: ov.name,
+                category: (ov.category as CatalogItem['category']) || 'Custom',
+                unitLabel: ov.unitLabel || 'pc',
+                cost: Number(ov.cost) || 0,
+                blankCost: ov.blankCost,
+                defaultQty: Number(ov.defaultQty) || 1,
+                manualPrice: ov.manualPrice ?? null,
+                stockQty: Number(ov.stockQty) || 0,
+                lowStockThreshold: Number(ov.lowStockThreshold) || 5,
+                soldCount: Number(ov.soldCount) || 0,
+                isCustom: Boolean(ov.isCustom),
+                masterSection: ov.masterSection,
+                directRetail: ov.directRetail,
+                directMinFloor: ov.directMinFloor,
+                resellerBuy1_9: ov.resellerBuy1_9,
+                resellerBuy10_50: ov.resellerBuy10_50,
+                resellerBuy51Plus: ov.resellerBuy51Plus,
+                resellerMinFloor: ov.resellerMinFloor,
+                mandatoryMsrp: ov.mandatoryMsrp,
+              });
             }
-            return merged;
-          });
+          }
+          return merged;
+        };
+
+        if (snap.catalogOverrides.length > 0 && !userMutatedRef.current.catalog) {
+          commitCatalog((prev) => mergeCatalogOverrides(prev, snap.catalogOverrides));
         }
 
         // Bi-directional merge: keep newer local orders AND pull missing non-deleted cloud orders
@@ -1190,9 +1234,28 @@ export default function App() {
           setOrders(merged);
         }
 
-        // Bi-directional merge for supplies
+        // Bi-directional merge for supplies (avoid letting auto-seeded starter rows override cloud data)
         const localSupplies = latestSnapshotRef.current.supplies;
-        const mergedSupplies = mergeSuppliesByUpdatedAt(localSupplies, snap.supplies);
+        const deletedSupplySet = new Set(getPendingDeletedSupplyIds());
+        const mergedSupplies =
+          seededInitialSuppliesRef.current &&
+          !userMutatedRef.current.supplies &&
+          snap.supplies.length > 0
+            ? snap.supplies
+                .filter((s) => !deletedSupplySet.has(s.id))
+                .sort((a, b) => {
+                  const ta = Date.parse(a.updatedAt || a.createdAt || '') || 0;
+                  const tb = Date.parse(b.updatedAt || b.createdAt || '') || 0;
+                  return tb - ta;
+                })
+            : mergeSuppliesByUpdatedAt(localSupplies, snap.supplies);
+        if (
+          seededInitialSuppliesRef.current &&
+          !userMutatedRef.current.supplies &&
+          snap.supplies.length > 0
+        ) {
+          seededInitialSuppliesRef.current = false;
+        }
         if (
           JSON.stringify(mergedSupplies.map((s) => [s.id, s.updatedAt])) !==
           JSON.stringify(localSupplies.map((s) => [s.id, s.updatedAt]))
@@ -1253,6 +1316,51 @@ export default function App() {
             }
           }
         );
+
+        unsubscribeCatalog = subscribeCloudCatalog(
+          authUser.uid,
+          (liveCloudOverrides) => {
+            if (cancelled || liveCloudOverrides.length === 0) return;
+            const currentLocal = latestSnapshotRef.current.catalog;
+            const nextMerged = mergeCatalogOverrides(currentLocal, liveCloudOverrides);
+            if (JSON.stringify(nextMerged) !== JSON.stringify(currentLocal)) {
+              latestSnapshotRef.current.catalog = nextMerged;
+              writeStorageJson(STORAGE_KEYS.CATALOG, nextMerged, true);
+              setCatalog(nextMerged);
+            }
+          },
+          (err) => {
+            if (isFirestoreOfflineError(err)) {
+              console.warn('Firestore live catalog listener paused while offline.');
+            } else {
+              console.error('Firestore live catalog listener error:', err);
+            }
+          }
+        );
+
+        unsubscribeShop = subscribeCloudShopProfile(
+          authUser.uid,
+          (liveShopPatch, clientUpdatedAt) => {
+            if (cancelled || getPendingShopSync()) return;
+            const localTs = getLocalKeyTimestamp(STORAGE_KEYS.SHOP);
+            const cloudTs = clientUpdatedAt ? Date.parse(clientUpdatedAt) || 0 : 0;
+            if (cloudTs > 0 && cloudTs < localTs) return;
+            const currentShop = latestSnapshotRef.current.shop;
+            const nextShop = normalizeShopProfile({ ...currentShop, ...liveShopPatch });
+            if (JSON.stringify(nextShop) !== JSON.stringify(currentShop)) {
+              latestSnapshotRef.current.shop = nextShop;
+              writeStorageJson(STORAGE_KEYS.SHOP, nextShop, true);
+              setShop(nextShop);
+            }
+          },
+          (err) => {
+            if (isFirestoreOfflineError(err)) {
+              console.warn('Firestore live shop profile listener paused while offline.');
+            } else {
+              console.error('Firestore live shop profile listener error:', err);
+            }
+          }
+        );
       } catch (err) {
         if (cancelled || !hasActiveVerifiedSession(authUser.uid)) {
           return;
@@ -1266,8 +1374,56 @@ export default function App() {
       }
     };
 
+    const flushDebouncedCloudSyncs = () => {
+      if (cancelled || !hasActiveVerifiedSession(authUser.uid) || !navigator.onLine) return;
+      if (shopSyncTimerRef.current) {
+        window.clearTimeout(shopSyncTimerRef.current);
+        shopSyncTimerRef.current = null;
+        void pushShopProfileToCloud(authUser.uid, latestSnapshotRef.current.shop)
+          .then(() => setPendingShopSync(false))
+          .catch(() => setPendingShopSync(true));
+      }
+      orderSyncTimersRef.current.forEach((timer, id) => {
+        window.clearTimeout(timer);
+        orderSyncTimersRef.current.delete(id);
+        const latestOrder = latestSnapshotRef.current.orders.find((o) => o.id === id);
+        if (latestOrder) {
+          void pushOrderToCloud(authUser.uid, latestOrder)
+            .then(() => clearPendingOrderSyncId(id))
+            .catch(() => queuePendingOrderSyncId(id));
+        }
+      });
+      catalogSyncTimersRef.current.forEach((timer, id) => {
+        window.clearTimeout(timer);
+        catalogSyncTimersRef.current.delete(id);
+        const latestItem = latestSnapshotRef.current.catalog.find((c) => c.id === id);
+        if (latestItem) {
+          void pushCatalogItemToCloud(authUser.uid, latestItem)
+            .then(() => clearPendingCatalogSyncId(id))
+            .catch(() => queuePendingCatalogSyncId(id));
+        }
+      });
+      supplySyncTimersRef.current.forEach((timer, id) => {
+        window.clearTimeout(timer);
+        supplySyncTimersRef.current.delete(id);
+        const latestSupply = latestSnapshotRef.current.supplies.find((s) => s.id === id);
+        if (latestSupply) {
+          void pushSupplyToCloud(authUser.uid, latestSupply)
+            .then(() => clearPendingSupplySyncId(id))
+            .catch(() => queuePendingSupplySyncId(id));
+        }
+      });
+    };
+
+    const handleVisibilityFlush = () => {
+      if (document.visibilityState === 'hidden') {
+        flushDebouncedCloudSyncs();
+      }
+    };
+
     const handleOnlineReconnect = () => {
       clearBootstrapRetry();
+      flushDebouncedCloudSyncs();
       if (!unsubscribeOrders) {
         void bootstrapCloud(true);
       } else {
@@ -1276,13 +1432,21 @@ export default function App() {
     };
 
     window.addEventListener('online', handleOnlineReconnect);
+    window.addEventListener('pagehide', flushDebouncedCloudSyncs);
+    window.addEventListener('beforeunload', flushDebouncedCloudSyncs);
+    document.addEventListener('visibilitychange', handleVisibilityFlush);
     void bootstrapCloud(false);
     return () => {
       cancelled = true;
       clearBootstrapRetry();
       window.removeEventListener('online', handleOnlineReconnect);
+      window.removeEventListener('pagehide', flushDebouncedCloudSyncs);
+      window.removeEventListener('beforeunload', flushDebouncedCloudSyncs);
+      document.removeEventListener('visibilitychange', handleVisibilityFlush);
       if (unsubscribeOrders) unsubscribeOrders();
       if (unsubscribeSupplies) unsubscribeSupplies();
+      if (unsubscribeCatalog) unsubscribeCatalog();
+      if (unsubscribeShop) unsubscribeShop();
     };
   }, [authReady, authUser]);
 
@@ -1306,10 +1470,11 @@ export default function App() {
     }
   };
 
-  const scheduleOrderCloudSync = (order: SavedOrder, delayMs = 1200) => {
+  const scheduleOrderCloudSync = (order: SavedOrder, delayMs = 900) => {
+    // Queue immediately so closing, reloading, or going offline before debounce finishes never drops edits
+    queuePendingOrderSyncId(order.id);
     const user = authUserRef.current;
     if (!user || !user.emailVerified || !navigator.onLine) {
-      queuePendingOrderSyncId(order.id);
       return;
     }
     const prevTimer = orderSyncTimersRef.current.get(order.id);
@@ -1326,8 +1491,6 @@ export default function App() {
           .catch(() => {
             queuePendingOrderSyncId(latestOrder.id);
           });
-      } else if (latestOrder) {
-        queuePendingOrderSyncId(latestOrder.id);
       }
     }, delayMs);
     orderSyncTimersRef.current.set(order.id, timer);
@@ -1335,9 +1498,11 @@ export default function App() {
 
   const syncSingleCatalogItemCloud = (item: CatalogItem) => {
     clearPendingDeletedCatalogId(item.id);
+    clearRemovedCatalogId(item.id);
+    // Queue immediately before debounce so reloads/offline drops preserve every edit
+    queuePendingCatalogSyncId(item.id);
     const user = authUserRef.current;
     if (!user || !user.emailVerified || !navigator.onLine) {
-      queuePendingCatalogSyncId(item.id);
       return;
     }
     const prevTimer = catalogSyncTimersRef.current.get(item.id);
@@ -1345,26 +1510,26 @@ export default function App() {
     const timer = window.setTimeout(() => {
       catalogSyncTimersRef.current.delete(item.id);
       const activeUser = authUserRef.current;
-      if (activeUser && activeUser.emailVerified && navigator.onLine) {
-        void pushCatalogItemToCloud(activeUser.uid, item)
+      const latestItem = latestSnapshotRef.current.catalog.find((c) => c.id === item.id);
+      if (activeUser && activeUser.emailVerified && navigator.onLine && latestItem) {
+        void pushCatalogItemToCloud(activeUser.uid, latestItem)
           .then(() => {
-            clearPendingCatalogSyncId(item.id);
+            clearPendingCatalogSyncId(latestItem.id);
           })
           .catch(() => {
-            queuePendingCatalogSyncId(item.id);
+            queuePendingCatalogSyncId(latestItem.id);
           });
-      } else {
-        queuePendingCatalogSyncId(item.id);
       }
-    }, 1000);
+    }, 800);
     catalogSyncTimersRef.current.set(item.id, timer);
   };
 
   const syncSingleSupplyCloud = (supply: SupplyItem) => {
     clearPendingDeletedSupplyId(supply.id);
+    // Queue immediately before debounce so reloads/offline drops preserve every edit
+    queuePendingSupplySyncId(supply.id);
     const user = authUserRef.current;
     if (!user || !user.emailVerified || !navigator.onLine) {
-      queuePendingSupplySyncId(supply.id);
       return;
     }
     const prevTimer = supplySyncTimersRef.current.get(supply.id);
@@ -1381,35 +1546,33 @@ export default function App() {
           .catch(() => {
             queuePendingSupplySyncId(latestSupply.id);
           });
-      } else if (latestSupply) {
-        queuePendingSupplySyncId(latestSupply.id);
       }
-    }, 900);
+    }, 750);
     supplySyncTimersRef.current.set(supply.id, timer);
   };
 
   const handleUpdateShopWithCloud = (nextShop: ShopProfile) => {
     commitShop(nextShop);
+    // Queue immediately before debounce so reloads/offline drops preserve studio settings
+    setPendingShopSync(true);
     const user = authUserRef.current;
     if (!user || !user.emailVerified || !navigator.onLine) {
-      setPendingShopSync(true);
       return;
     }
     if (shopSyncTimerRef.current) window.clearTimeout(shopSyncTimerRef.current);
     shopSyncTimerRef.current = window.setTimeout(() => {
+      shopSyncTimerRef.current = null;
       const activeUser = authUserRef.current;
       if (activeUser && activeUser.emailVerified && navigator.onLine) {
-        void pushShopProfileToCloud(activeUser.uid, nextShop)
+        void pushShopProfileToCloud(activeUser.uid, latestSnapshotRef.current.shop)
           .then(() => {
             setPendingShopSync(false);
           })
           .catch(() => {
             setPendingShopSync(true);
           });
-      } else {
-        setPendingShopSync(true);
       }
-    }, 1500);
+    }, 1000);
   };
 
   const refreshDriveFilesList = async (tokenOverride?: string | null) => {
@@ -1480,6 +1643,7 @@ export default function App() {
 
   const handleLogout = async () => {
     await logout();
+    clearDocMetaCache();
     setAuthUser(null);
     setWorkspaceToken(null);
     setDriveFiles([]);
@@ -1931,6 +2095,8 @@ export default function App() {
     }
     clearPendingCatalogSyncId(itemId);
     queuePendingDeletedCatalogId(itemId);
+    addRemovedCatalogId(itemId);
+    const deletedItem = latestSnapshotRef.current.catalog.find((item) => item.id === itemId);
     const nextCatalog = commitCatalog((prev) => prev.filter((item) => item.id !== itemId));
     const user = authUserRef.current;
     if (user && user.emailVerified && navigator.onLine) {
@@ -1944,6 +2110,9 @@ export default function App() {
     delete nextQuantities[itemId];
     setQuantities(nextQuantities);
     syncLinkedOrderWithItems(nextCatalog, nextQuantities);
+    if (deletedItem) {
+      showToast(`Removed "${deletedItem.name}" from catalog & inventory.`);
+    }
   };
 
   const handleResetDefaultQuote = () => {
@@ -2294,11 +2463,13 @@ export default function App() {
       return;
     }
 
-    commitOrders((prev) =>
+    const fallbackUpdated = commitOrders((prev) =>
       prev.map((o) =>
         o.id === orderId ? { ...o, status, updatedAt: new Date().toISOString() } : o
       )
     );
+    const fallbackOrder = fallbackUpdated.find((o) => o.id === orderId);
+    if (fallbackOrder) syncSingleOrderCloud(fallbackOrder);
   };
 
   const handleUpdateOrderPayment = (orderId: string, paidAmount: number) => {
@@ -2734,9 +2905,19 @@ export default function App() {
   };
 
   const handleAddInventoryItem = (item: CatalogItem) => {
+    clearRemovedCatalogId(item.id);
+    clearPendingDeletedCatalogId(item.id);
     commitCatalog((prev) => [item, ...prev]);
     syncSingleCatalogItemCloud(item);
     showToast(`Added "${item.name}" (${item.stockQty} in stock) to Inventory.`);
+  };
+
+  const handleAddMasterItem = (item: CatalogItem) => {
+    clearRemovedCatalogId(item.id);
+    clearPendingDeletedCatalogId(item.id);
+    commitCatalog((prev) => [item, ...prev]);
+    syncSingleCatalogItemCloud(item);
+    showToast(`Added "${item.name}" to Master Pricing & Inventory.`);
   };
 
   const handleRecordDirectSale = (itemId: string, qtySold: number) => {
@@ -2789,6 +2970,7 @@ export default function App() {
   };
 
   const handleResetCatalogDefaults = () => {
+    clearAllRemovedCatalogIds();
     const prevMap = new Map(latestSnapshotRef.current.catalog.map((i) => [i.id, i]));
     const next = commitCatalog(INITIAL_PRODUCTS);
     for (const item of next) {
@@ -2801,6 +2983,7 @@ export default function App() {
   };
 
   const handleSyncAllMasterRates = () => {
+    clearAllRemovedCatalogIds();
     const prevMap = new Map(latestSnapshotRef.current.catalog.map((i) => [i.id, i]));
     const next = commitCatalog((prev) => {
       const seen = new Set<string>();
@@ -3155,6 +3338,7 @@ export default function App() {
             onUpdateSupply={handleUpdateSupply}
             onDeleteSupply={handleDeleteSupply}
             onLoadStarterKit={handleLoadStarterSupplies}
+            onSyncAllToFirestore={handleSyncAllToFirestore}
           />
         )}
 
@@ -3162,7 +3346,9 @@ export default function App() {
           <MasterPricingView
             catalog={catalog}
             activeQuoteQuantities={quantities}
+            onAddMasterItem={handleAddMasterItem}
             onUpdateCatalogItem={handleUpdateCatalogItem}
+            onDeleteCatalogItem={handleDeleteCustomItem}
             onAddToQuote={handleAddFromMasterToQuote}
             onSyncAllMasterRates={handleSyncAllMasterRates}
           />
@@ -3173,6 +3359,7 @@ export default function App() {
             shop={shop}
             catalog={catalog}
             orders={orders}
+            supplies={supplies}
             activeSession={currentSession}
             authUser={authUser}
             hasWorkspaceToken={Boolean(workspaceToken)}

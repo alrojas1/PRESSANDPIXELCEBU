@@ -6,11 +6,12 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Trash2,
   Unlock,
   X,
 } from 'lucide-react';
 import { MASTER_COST_ASSUMPTIONS, MASTER_SECTIONS } from '../data/masterPricingData';
-import { CatalogItem, MasterSectionId } from '../types/printshop';
+import { CatalogItem, MasterSectionId, ProductCategory } from '../types/printshop';
 import { formatPHP, getLocalDateISO } from '../utils/formatters';
 import { usePersistedSectionState } from '../utils/storage';
 import { NumericCostInput } from './NumericCostInput';
@@ -18,7 +19,9 @@ import { NumericCostInput } from './NumericCostInput';
 interface MasterPricingViewProps {
   catalog: CatalogItem[];
   activeQuoteQuantities: Record<string, number>;
+  onAddMasterItem: (item: CatalogItem) => void;
   onUpdateCatalogItem: (itemId: string, patch: Partial<CatalogItem>) => void;
+  onDeleteCatalogItem: (itemId: string) => void;
   onAddToQuote: (itemId: string) => void;
   onSyncAllMasterRates: () => void;
 }
@@ -30,6 +33,19 @@ interface MasterDraft extends Record<string, unknown> {
   sectionFilter: MasterFilterSection;
   showMargins: boolean;
   editUnlocked: boolean;
+  showAddForm: boolean;
+  newSection: MasterSectionId;
+  newName: string;
+  newBlankCost: string;
+  newTotalCost: string;
+  newDirectRetail: string;
+  newDirectMinFloor: string;
+  newReseller1_9: string;
+  newReseller10_50: string;
+  newReseller51Plus: string;
+  newResellerMinFloor: string;
+  newMandatoryMsrp: string;
+  newStockQty: string;
 }
 
 const DEFAULT_MASTER_DRAFT: MasterDraft = {
@@ -37,6 +53,27 @@ const DEFAULT_MASTER_DRAFT: MasterDraft = {
   sectionFilter: 'All',
   showMargins: true,
   editUnlocked: false,
+  showAddForm: false,
+  newSection: 'mugs_drinkware',
+  newName: '',
+  newBlankCost: '',
+  newTotalCost: '',
+  newDirectRetail: '',
+  newDirectMinFloor: '',
+  newReseller1_9: '',
+  newReseller10_50: '',
+  newReseller51Plus: '',
+  newResellerMinFloor: '',
+  newMandatoryMsrp: '',
+  newStockQty: '25',
+};
+
+const SECTION_TO_CATEGORY: Record<MasterSectionId, ProductCategory> = {
+  mugs_drinkware: 'Mugs',
+  apparel_caps: 'Apparel',
+  accessories_textiles: 'Textile & Caps',
+  cardboard_ceramics_metal: 'Awards & Decor',
+  glass_plaques: 'Awards & Decor',
 };
 
 function exportMasterPricingToCSV(items: CatalogItem[]) {
@@ -95,12 +132,15 @@ function exportMasterPricingToCSV(items: CatalogItem[]) {
 export const MasterPricingView: React.FC<MasterPricingViewProps> = ({
   catalog,
   activeQuoteQuantities,
+  onAddMasterItem,
   onUpdateCatalogItem,
+  onDeleteCatalogItem,
   onAddToQuote,
   onSyncAllMasterRates,
 }) => {
   const [draft, setDraft] = usePersistedSectionState<MasterDraft>('master', DEFAULT_MASTER_DRAFT);
   const { searchQuery, sectionFilter, showMargins, editUnlocked } = draft;
+  const showAddForm = Boolean(draft.showAddForm);
 
   const setSearchQuery = (val: string) =>
     setDraft((prev) => ({ ...prev, searchQuery: val }));
@@ -110,6 +150,65 @@ export const MasterPricingView: React.FC<MasterPricingViewProps> = ({
     setDraft((prev) => ({ ...prev, showMargins: val }));
   const setEditUnlocked = (val: boolean) =>
     setDraft((prev) => ({ ...prev, editUnlocked: val }));
+  const setShowAddForm = (val: boolean) =>
+    setDraft((prev) => ({ ...prev, showAddForm: val }));
+
+  const handleAddMasterSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmedName = (draft.newName || '').trim();
+    if (!trimmedName) return;
+    const section = draft.newSection || 'mugs_drinkware';
+    const blankCost = Math.max(0, Number(draft.newBlankCost) || 0);
+    const totalCost = Math.max(0, Number(draft.newTotalCost) || blankCost);
+    const directRetail = Math.max(0, Number(draft.newDirectRetail) || 0);
+    const directMinFloor = Math.max(0, Number(draft.newDirectMinFloor) || 0);
+    const resellerBuy1_9 = Math.max(0, Number(draft.newReseller1_9) || 0);
+    const resellerBuy10_50 = Math.max(0, Number(draft.newReseller10_50) || 0);
+    const resellerBuy51Plus = Math.max(0, Number(draft.newReseller51Plus) || 0);
+    const resellerMinFloor = Math.max(0, Number(draft.newResellerMinFloor) || 0);
+    const mandatoryMsrp = Math.max(0, Number(draft.newMandatoryMsrp) || 0);
+    const stockQty = Math.max(0, Math.round(Number(draft.newStockQty) || 0));
+
+    const newItem: CatalogItem = {
+      id: `mst-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      name: trimmedName,
+      category: SECTION_TO_CATEGORY[section] ?? 'Custom',
+      unitLabel: 'pc',
+      cost: totalCost,
+      blankCost,
+      defaultQty: 0,
+      manualPrice: null,
+      stockQty,
+      lowStockThreshold: 10,
+      soldCount: 0,
+      isCustom: true,
+      masterSection: section,
+      directRetail,
+      directMinFloor,
+      resellerBuy1_9,
+      resellerBuy10_50,
+      resellerBuy51Plus,
+      resellerMinFloor,
+      mandatoryMsrp,
+    };
+
+    onAddMasterItem(newItem);
+    setDraft((prev) => ({
+      ...prev,
+      showAddForm: false,
+      newName: '',
+      newBlankCost: '',
+      newTotalCost: '',
+      newDirectRetail: '',
+      newDirectMinFloor: '',
+      newReseller1_9: '',
+      newReseller10_50: '',
+      newReseller51Plus: '',
+      newResellerMinFloor: '',
+      newMandatoryMsrp: '',
+      newStockQty: '25',
+    }));
+  };
 
   const masterItems = useMemo(() => {
     const validSections = new Set(MASTER_SECTIONS.map((s) => s.id));
@@ -234,6 +333,15 @@ export const MasterPricingView: React.FC<MasterPricingViewProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
+              onClick={() => setShowAddForm(!showAddForm)}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-800 whitespace-nowrap cursor-pointer"
+            >
+              {showAddForm ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
+              <span>{showAddForm ? 'Close Add Form' : 'Add Master Item'}</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setEditUnlocked(!editUnlocked)}
               className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                 editUnlocked
@@ -264,6 +372,206 @@ export const MasterPricingView: React.FC<MasterPricingViewProps> = ({
             </button>
           </div>
         </div>
+
+        {showAddForm && (
+          <form
+            onSubmit={handleAddMasterSubmit}
+            className="mt-4 grid grid-cols-2 gap-3 rounded-lg border border-blue-200 bg-blue-50/40 p-4 lg:grid-cols-12"
+          >
+            <div className="col-span-2 lg:col-span-12 flex items-center justify-between">
+              <span className="text-xs font-bold text-slate-900">
+                Add New Master Pricing Item (Auto-saved draft even offline)
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowAddForm(false)}
+                className="text-xs font-semibold text-slate-500 hover:text-slate-800 cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+
+            <label className="col-span-2 flex flex-col gap-1 lg:col-span-3">
+              <span className="text-[11px] font-semibold text-slate-600">Section</span>
+              <select
+                value={draft.newSection || 'mugs_drinkware'}
+                onChange={(e) =>
+                  setDraft((prev) => ({
+                    ...prev,
+                    newSection: e.target.value as MasterSectionId,
+                  }))
+                }
+                className="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
+              >
+                {MASTER_SECTIONS.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.shortTitle}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="col-span-2 flex flex-col gap-1 lg:col-span-5">
+              <span className="text-[11px] font-semibold text-slate-600">Item Description</span>
+              <input
+                type="text"
+                value={draft.newName || ''}
+                onChange={(e) => setDraft((prev) => ({ ...prev, newName: e.target.value }))}
+                placeholder="e.g. Sublimation Tumbler 20oz Matte"
+                className="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
+              />
+            </label>
+
+            <label className="col-span-1 flex flex-col gap-1 lg:col-span-2">
+              <span className="text-[11px] font-semibold text-slate-600">Blank Cost (₱)</span>
+              <input
+                type="number"
+                min={0}
+                step="any"
+                value={draft.newBlankCost || ''}
+                onChange={(e) => setDraft((prev) => ({ ...prev, newBlankCost: e.target.value }))}
+                placeholder="0.00"
+                className="rounded-md border border-slate-200 bg-white px-2 py-1.5 text-right font-mono text-xs tabular-nums focus:border-blue-600 focus:outline-none"
+              />
+            </label>
+
+            <label className="col-span-1 flex flex-col gap-1 lg:col-span-2">
+              <span className="text-[11px] font-semibold text-slate-600">Total Cost (₱)</span>
+              <input
+                type="number"
+                min={0}
+                step="any"
+                value={draft.newTotalCost || ''}
+                onChange={(e) => setDraft((prev) => ({ ...prev, newTotalCost: e.target.value }))}
+                placeholder="0.00"
+                className="rounded-md border border-slate-200 bg-white px-2 py-1.5 text-right font-mono text-xs tabular-nums focus:border-blue-600 focus:outline-none"
+              />
+            </label>
+
+            <label className="col-span-1 flex flex-col gap-1 lg:col-span-2">
+              <span className="text-[11px] font-semibold text-slate-600">Direct Retail</span>
+              <input
+                type="number"
+                min={0}
+                step="any"
+                value={draft.newDirectRetail || ''}
+                onChange={(e) => setDraft((prev) => ({ ...prev, newDirectRetail: e.target.value }))}
+                placeholder="0"
+                className="rounded-md border border-slate-200 bg-white px-2 py-1.5 text-right font-mono text-xs tabular-nums focus:border-blue-600 focus:outline-none"
+              />
+            </label>
+
+            <label className="col-span-1 flex flex-col gap-1 lg:col-span-2">
+              <span className="text-[11px] font-semibold text-slate-600">Direct Floor</span>
+              <input
+                type="number"
+                min={0}
+                step="any"
+                value={draft.newDirectMinFloor || ''}
+                onChange={(e) =>
+                  setDraft((prev) => ({ ...prev, newDirectMinFloor: e.target.value }))
+                }
+                placeholder="0"
+                className="rounded-md border border-slate-200 bg-white px-2 py-1.5 text-right font-mono text-xs tabular-nums focus:border-blue-600 focus:outline-none"
+              />
+            </label>
+
+            <label className="col-span-1 flex flex-col gap-1 lg:col-span-1">
+              <span className="text-[11px] font-semibold text-slate-600">Res. 1–9</span>
+              <input
+                type="number"
+                min={0}
+                step="any"
+                value={draft.newReseller1_9 || ''}
+                onChange={(e) => setDraft((prev) => ({ ...prev, newReseller1_9: e.target.value }))}
+                placeholder="0"
+                className="rounded-md border border-slate-200 bg-white px-2 py-1.5 text-right font-mono text-xs tabular-nums focus:border-blue-600 focus:outline-none"
+              />
+            </label>
+
+            <label className="col-span-1 flex flex-col gap-1 lg:col-span-1">
+              <span className="text-[11px] font-semibold text-slate-600">Res. 10–50</span>
+              <input
+                type="number"
+                min={0}
+                step="any"
+                value={draft.newReseller10_50 || ''}
+                onChange={(e) =>
+                  setDraft((prev) => ({ ...prev, newReseller10_50: e.target.value }))
+                }
+                placeholder="0"
+                className="rounded-md border border-slate-200 bg-white px-2 py-1.5 text-right font-mono text-xs tabular-nums focus:border-blue-600 focus:outline-none"
+              />
+            </label>
+
+            <label className="col-span-1 flex flex-col gap-1 lg:col-span-1">
+              <span className="text-[11px] font-semibold text-slate-600">Res. 51+</span>
+              <input
+                type="number"
+                min={0}
+                step="any"
+                value={draft.newReseller51Plus || ''}
+                onChange={(e) =>
+                  setDraft((prev) => ({ ...prev, newReseller51Plus: e.target.value }))
+                }
+                placeholder="0"
+                className="rounded-md border border-slate-200 bg-white px-2 py-1.5 text-right font-mono text-xs tabular-nums focus:border-blue-600 focus:outline-none"
+              />
+            </label>
+
+            <label className="col-span-1 flex flex-col gap-1 lg:col-span-1">
+              <span className="text-[11px] font-semibold text-slate-600">Res. Floor</span>
+              <input
+                type="number"
+                min={0}
+                step="any"
+                value={draft.newResellerMinFloor || ''}
+                onChange={(e) =>
+                  setDraft((prev) => ({ ...prev, newResellerMinFloor: e.target.value }))
+                }
+                placeholder="0"
+                className="rounded-md border border-slate-200 bg-white px-2 py-1.5 text-right font-mono text-xs tabular-nums focus:border-blue-600 focus:outline-none"
+              />
+            </label>
+
+            <label className="col-span-1 flex flex-col gap-1 lg:col-span-1">
+              <span className="text-[11px] font-semibold text-slate-600">MSRP</span>
+              <input
+                type="number"
+                min={0}
+                step="any"
+                value={draft.newMandatoryMsrp || ''}
+                onChange={(e) =>
+                  setDraft((prev) => ({ ...prev, newMandatoryMsrp: e.target.value }))
+                }
+                placeholder="0"
+                className="rounded-md border border-slate-200 bg-white px-2 py-1.5 text-right font-mono text-xs tabular-nums focus:border-blue-600 focus:outline-none"
+              />
+            </label>
+
+            <label className="col-span-1 flex flex-col gap-1 lg:col-span-1">
+              <span className="text-[11px] font-semibold text-slate-600">Stock</span>
+              <input
+                type="number"
+                min={0}
+                value={draft.newStockQty || ''}
+                onChange={(e) => setDraft((prev) => ({ ...prev, newStockQty: e.target.value }))}
+                className="rounded-md border border-slate-200 bg-white px-2 py-1.5 text-right font-mono text-xs tabular-nums focus:border-blue-600 focus:outline-none"
+              />
+            </label>
+
+            <div className="col-span-2 flex items-end lg:col-span-2">
+              <button
+                type="submit"
+                disabled={!(draft.newName || '').trim()}
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-800 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Save Item</span>
+              </button>
+            </div>
+          </form>
+        )}
 
         {/* Standard Production Overhead Strip */}
         <div className="mt-4 grid grid-cols-2 gap-2 rounded-lg border border-red-200 bg-red-50/60 px-4 py-2.5 text-xs font-semibold text-red-900 sm:grid-cols-3 lg:grid-cols-6 tabular-nums">
@@ -491,16 +799,50 @@ export const MasterPricingView: React.FC<MasterPricingViewProps> = ({
                         return (
                           <tr key={item.id} className="hover:bg-slate-50/80">
                             <td className="px-3 py-2.5">
-                              <div className="font-semibold text-slate-900">{item.name}</div>
-                              <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-slate-500 tabular-nums">
-                                <span>Stock: {item.stockQty} pcs</span>
-                                {isDirectBelowFloor && (
-                                  <span className="inline-flex items-center gap-1 font-semibold text-amber-700">
-                                    <AlertTriangle className="h-3 w-3" />
-                                    <span>Direct below floor</span>
-                                  </span>
-                                )}
-                              </div>
+                              {editUnlocked ? (
+                                <div className="space-y-1">
+                                  <input
+                                    type="text"
+                                    aria-label={`${item.name} description`}
+                                    value={item.name}
+                                    onChange={(e) =>
+                                      onUpdateCatalogItem(item.id, { name: e.target.value })
+                                    }
+                                    className="w-full min-w-[180px] rounded border border-slate-300 bg-white px-1.5 py-1 text-xs font-semibold text-slate-900 focus:border-blue-600 focus:outline-none"
+                                  />
+                                  <select
+                                    aria-label={`${item.name} section`}
+                                    value={item.masterSection || 'mugs_drinkware'}
+                                    onChange={(e) => {
+                                      const sec = e.target.value as MasterSectionId;
+                                      onUpdateCatalogItem(item.id, {
+                                        masterSection: sec,
+                                        category: SECTION_TO_CATEGORY[sec] ?? item.category,
+                                      });
+                                    }}
+                                    className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] text-slate-600 focus:border-blue-600 focus:outline-none"
+                                  >
+                                    {MASTER_SECTIONS.map((s) => (
+                                      <option key={s.id} value={s.id}>
+                                        {s.shortTitle}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+                              ) : (
+                                <>
+                                  <div className="font-semibold text-slate-900">{item.name}</div>
+                                  <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-slate-500 tabular-nums">
+                                    <span>Stock: {item.stockQty} pcs</span>
+                                    {isDirectBelowFloor && (
+                                      <span className="inline-flex items-center gap-1 font-semibold text-amber-700">
+                                        <AlertTriangle className="h-3 w-3" />
+                                        <span>Direct below floor</span>
+                                      </span>
+                                    )}
+                                  </div>
+                                </>
+                              )}
                             </td>
 
                             <td className="px-2 py-2.5 text-right">
@@ -599,14 +941,27 @@ export const MasterPricingView: React.FC<MasterPricingViewProps> = ({
                             </td>
 
                             <td className="px-2.5 py-2.5 text-right">
-                              <button
-                                type="button"
-                                onClick={() => onAddToQuote(item.id)}
-                                className="inline-flex items-center gap-1 rounded border border-blue-200 bg-blue-50 px-2 py-1 text-[11px] font-semibold text-blue-800 hover:bg-blue-100 whitespace-nowrap cursor-pointer"
-                              >
-                                <Plus className="h-3 w-3" />
-                                <span>{qtyInQuote > 0 ? `Added (${qtyInQuote})` : 'Quote'}</span>
-                              </button>
+                              <div className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => onAddToQuote(item.id)}
+                                  className="inline-flex items-center gap-1 rounded border border-blue-200 bg-blue-50 px-2 py-1 text-[11px] font-semibold text-blue-800 hover:bg-blue-100 whitespace-nowrap cursor-pointer"
+                                >
+                                  <Plus className="h-3 w-3" />
+                                  <span>{qtyInQuote > 0 ? `Added (${qtyInQuote})` : 'Quote'}</span>
+                                </button>
+                                {editUnlocked && (
+                                  <button
+                                    type="button"
+                                    title={`Remove ${item.name}`}
+                                    aria-label={`Remove ${item.name}`}
+                                    onClick={() => onDeleteCatalogItem(item.id)}
+                                    className="rounded border border-slate-200 bg-white p-1 text-slate-500 hover:border-red-200 hover:bg-red-50 hover:text-red-600 cursor-pointer"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                )}
+                              </div>
                             </td>
                           </tr>
                         );

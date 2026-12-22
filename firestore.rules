@@ -40,9 +40,11 @@ service cloud.firestore {
       return isVerified()
         && ('email' in request.auth.token)
         && request.auth.token.email.lower() in [
-          'alrothegreat@gmail.com',
           'pressandpixelcebu@gmail.com',
-          'rojas.bakeshop@gmail.com'
+          'alrothegreat@gmail.com',
+          'alrodagreat@gmail.com',
+          'rojas.bakeshop@gmail.com',
+          'jalromes1234@gmail.com'
         ];
     }
 

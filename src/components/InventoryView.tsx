@@ -551,7 +551,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                       className={`transition-colors ${rowBgClass}`}
                     >
                       <td className="py-3 pr-3 pl-2">
-                        <div className="flex items-center gap-1.5 font-semibold text-slate-900">
+                        <div className="flex items-center gap-1.5">
                           {isAtOrBelowThreshold && (
                             <AlertTriangle
                               aria-label={isOutOfStock ? 'Out of stock warning' : 'Low stock warning'}
@@ -560,10 +560,33 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                               }`}
                             />
                           )}
-                          <span>{item.name}</span>
+                          <input
+                            type="text"
+                            aria-label={`${item.name} item name`}
+                            value={item.name}
+                            onChange={(e) =>
+                              onUpdateCatalogItem(item.id, { name: e.target.value })
+                            }
+                            className="w-full min-w-[160px] rounded border border-transparent bg-transparent px-1.5 py-0.5 text-sm font-semibold text-slate-900 hover:border-slate-200 hover:bg-white focus:border-blue-600 focus:bg-white focus:outline-none"
+                          />
                         </div>
-                        <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-slate-500">
-                          <span>{item.category}</span>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-slate-500 pl-1.5">
+                          <select
+                            aria-label={`${item.name} category`}
+                            value={item.category}
+                            onChange={(e) =>
+                              onUpdateCatalogItem(item.id, {
+                                category: e.target.value as ProductCategory,
+                              })
+                            }
+                            className="rounded border border-transparent bg-transparent py-0.5 text-xs text-slate-600 hover:border-slate-200 hover:bg-white focus:border-blue-600 focus:bg-white focus:outline-none cursor-pointer"
+                          >
+                            {PRODUCT_CATEGORIES.map((cat) => (
+                              <option key={cat} value={cat}>
+                                {cat}
+                              </option>
+                            ))}
+                          </select>
                           {isAtOrBelowThreshold && (
                             <span
                               className={`font-medium tabular-nums ${
@@ -758,16 +781,15 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                             <span>Sell 1</span>
                           </button>
 
-                          {item.isCustom && (
-                            <button
-                              type="button"
-                              title="Delete custom inventory item"
-                              onClick={() => onDeleteItem(item.id)}
-                              className="rounded border border-slate-200 bg-white p-1 text-slate-500 hover:border-red-200 hover:bg-red-50 hover:text-red-600 cursor-pointer"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          )}
+                          <button
+                            type="button"
+                            title={`Remove ${item.name}`}
+                            aria-label={`Remove ${item.name}`}
+                            onClick={() => onDeleteItem(item.id)}
+                            className="rounded border border-slate-200 bg-white p-1 text-slate-500 hover:border-red-200 hover:bg-red-50 hover:text-red-600 cursor-pointer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
                         </div>
                       </td>
                     </tr>

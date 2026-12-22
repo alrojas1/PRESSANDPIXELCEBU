@@ -329,9 +329,9 @@ export function computeAvgLifespanMap(supplies: SupplyItem[]): Record<string, { 
   return result;
 }
 
-export function createStarterSupplies(): SupplyItem[] {
+export function createStarterSupplies(timestampIso?: string): SupplyItem[] {
   const today = getTodayLocalDateStr();
-  const nowIso = new Date().toISOString();
+  const nowIso = timestampIso || new Date().toISOString();
   const starterIds = [
     'ink-black',
     'ink-cyan',

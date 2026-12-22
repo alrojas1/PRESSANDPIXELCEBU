@@ -4,6 +4,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
   limit,
   onSnapshot,
@@ -43,9 +44,11 @@ import {
 
 export const SHARED_STUDIO_ID = 'press-pixel-cebu';
 export const STUDIO_MEMBER_EMAILS = [
-  'alrothegreat@gmail.com',
   'pressandpixelcebu@gmail.com',
+  'alrothegreat@gmail.com',
+  'alrodagreat@gmail.com',
   'rojas.bakeshop@gmail.com',
+  'jalromes1234@gmail.com',
 ] as const;
 
 export function isStudioMemberEmail(email?: string | null): boolean {
@@ -53,7 +56,11 @@ export function isStudioMemberEmail(email?: string | null): boolean {
   return (STUDIO_MEMBER_EMAILS as readonly string[]).includes(email.trim().toLowerCase());
 }
 
-const docMetaCache = new Map<string, { createdAt: unknown; ownerId: string }>();
+const docMetaCache = new Map<string, { createdAt: unknown; ownerId: string; studioId?: string }>();
+
+export function clearDocMetaCache(): void {
+  docMetaCache.clear();
+}
 
 function getWorkspaceTarget(uid: string): {
   isSharedStudio: boolean;
@@ -188,23 +195,11 @@ export async function pushShopProfileToCloud(
   const path = `${target.rootCol}/${target.rootId}/private/shopProfile`;
   const ref = doc(db, target.rootCol, target.rootId, 'private', 'shopProfile');
 
-  try {
-    let meta = docMetaCache.get(path);
-    if (!meta) {
-      const existingSnap = await getDoc(ref);
-      if (existingSnap.exists()) {
-        const d = existingSnap.data();
-        meta = {
-          createdAt: d.createdAt,
-          ownerId: typeof d.ownerId === 'string' ? d.ownerId : uid,
-        };
-        docMetaCache.set(path, meta);
-      }
-    }
-
-    await setDoc(ref, {
-      ownerId: meta?.ownerId ?? uid,
-      ...(target.isSharedStudio ? { studioId: SHARED_STUDIO_ID } : {}),
+  await writeDocWithMetaRetry(rawUid, ref, path, uid, (meta) => {
+    const hasValidServerMeta = Boolean(meta && meta.createdAt != null && meta.ownerId);
+    return {
+      ownerId: hasValidServerMeta ? meta!.ownerId : uid,
+      ...(target.isSharedStudio ? { studioId: meta?.studioId || SHARED_STUDIO_ID } : {}),
       businessName: clampString((shop.businessName || '').trim() || 'PRESS & PIXEL', 120),
       subBrand: clampString(shop.subBrand, 120),
       tagline: clampString(shop.tagline, 200),
@@ -217,13 +212,10 @@ export async function pushShopProfileToCloud(
       leadTimeNote: clampString(shop.leadTimeNote, 240),
       invoicePrefix: clampString((shop.invoicePrefix || '').trim() || 'PP', 24),
       clientUpdatedAt: clampString(new Date().toISOString(), 64),
-      createdAt: meta?.createdAt ?? serverTimestamp(),
+      createdAt: hasValidServerMeta ? meta!.createdAt : serverTimestamp(),
       updatedAt: serverTimestamp(),
-    });
-  } catch (error) {
-    if (!hasActiveVerifiedSession(rawUid)) return;
-    handleFirestoreError(error, OperationType.WRITE, path);
-  }
+    };
+  });
 }
 
 export async function pushOrderToCloud(
@@ -290,23 +282,11 @@ export async function pushOrderToCloud(
     profitMarginPercent: Number(order.totals?.profitMarginPercent) || 0,
   };
 
-  try {
-    let meta = docMetaCache.get(path);
-    if (!meta) {
-      const existingSnap = await getDoc(ref);
-      if (existingSnap.exists()) {
-        const d = existingSnap.data();
-        meta = {
-          createdAt: d.createdAt,
-          ownerId: typeof d.ownerId === 'string' ? d.ownerId : uid,
-        };
-        docMetaCache.set(path, meta);
-      }
-    }
-
-    await setDoc(ref, {
-      ownerId: meta?.ownerId ?? uid,
-      ...(target.isSharedStudio ? { studioId: SHARED_STUDIO_ID } : {}),
+  await writeDocWithMetaRetry(rawUid, ref, path, uid, (meta) => {
+    const hasValidServerMeta = Boolean(meta && meta.createdAt != null && meta.ownerId);
+    return {
+      ownerId: hasValidServerMeta ? meta!.ownerId : uid,
+      ...(target.isSharedStudio ? { studioId: meta?.studioId || SHARED_STUDIO_ID } : {}),
       id: orderId,
       invoiceNumber: clampString(order.invoiceNumber.trim() || orderId, 64),
       documentType: order.documentType === 'Sales Invoice' ? 'Sales Invoice' : 'Quotation',
@@ -327,13 +307,10 @@ export async function pushOrderToCloud(
       status,
       clientCreatedAt: clampString(order.createdAt || new Date().toISOString(), 64),
       clientUpdatedAt: clampString(order.updatedAt || new Date().toISOString(), 64),
-      createdAt: meta?.createdAt ?? serverTimestamp(),
+      createdAt: hasValidServerMeta ? meta!.createdAt : serverTimestamp(),
       updatedAt: serverTimestamp(),
-    });
-  } catch (error) {
-    if (!hasActiveVerifiedSession(rawUid)) return;
-    handleFirestoreError(error, OperationType.WRITE, path);
-  }
+    };
+  });
 }
 
 export async function deleteOrderFromCloud(rawUid: string, rawOrderId: string): Promise<void> {
@@ -365,23 +342,11 @@ export async function pushCatalogItemToCloud(
   const path = `${target.rootCol}/${target.rootId}/catalog/${itemId}`;
   const ref = doc(db, target.rootCol, target.rootId, 'catalog', itemId);
 
-  try {
-    let meta = docMetaCache.get(path);
-    if (!meta) {
-      const existingSnap = await getDoc(ref);
-      if (existingSnap.exists()) {
-        const d = existingSnap.data();
-        meta = {
-          createdAt: d.createdAt,
-          ownerId: typeof d.ownerId === 'string' ? d.ownerId : uid,
-        };
-        docMetaCache.set(path, meta);
-      }
-    }
-
-    await setDoc(ref, {
-      ownerId: meta?.ownerId ?? uid,
-      ...(target.isSharedStudio ? { studioId: SHARED_STUDIO_ID } : {}),
+  await writeDocWithMetaRetry(rawUid, ref, path, uid, (meta) => {
+    const hasValidServerMeta = Boolean(meta && meta.createdAt != null && meta.ownerId);
+    return {
+      ownerId: hasValidServerMeta ? meta!.ownerId : uid,
+      ...(target.isSharedStudio ? { studioId: meta?.studioId || SHARED_STUDIO_ID } : {}),
       id: itemId,
       name: clampString(item.name.trim() || 'Print Product', 160),
       category: clampString(item.category || 'Custom', 64),
@@ -411,13 +376,10 @@ export async function pushCatalogItemToCloud(
         typeof item.resellerMinFloor === 'number' ? Math.max(0, item.resellerMinFloor) : null,
       mandatoryMsrp:
         typeof item.mandatoryMsrp === 'number' ? Math.max(0, item.mandatoryMsrp) : null,
-      createdAt: meta?.createdAt ?? serverTimestamp(),
+      createdAt: hasValidServerMeta ? meta!.createdAt : serverTimestamp(),
       updatedAt: serverTimestamp(),
-    });
-  } catch (error) {
-    if (!hasActiveVerifiedSession(rawUid)) return;
-    handleFirestoreError(error, OperationType.WRITE, path);
-  }
+    };
+  });
 }
 
 export async function deleteCatalogItemFromCloud(rawUid: string, rawItemId: string): Promise<void> {
@@ -435,6 +397,98 @@ export async function deleteCatalogItemFromCloud(rawUid: string, rawItemId: stri
   } catch (error) {
     if (!hasActiveVerifiedSession(rawUid)) return;
     handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+function isPermissionDeniedFirestoreError(error: unknown): boolean {
+  if (!error) return false;
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code)
+      : '';
+  if (code === 'permission-denied') return true;
+  const msg = error instanceof Error ? error.message : String(error);
+  return /missing or insufficient permissions/i.test(msg);
+}
+
+async function fetchServerDocMeta(
+  ref: ReturnType<typeof doc>,
+  path: string,
+  fallbackUid: string
+): Promise<{ createdAt: unknown; ownerId: string; studioId?: string } | null> {
+  let existingSnap;
+  try {
+    existingSnap = await getDocFromServer(ref);
+  } catch (err) {
+    // Fallback to standard getDoc only when offline/unavailable, not permission errors
+    if (isPermissionDeniedFirestoreError(err)) {
+      throw err;
+    }
+    existingSnap = await getDoc(ref);
+  }
+  if (!existingSnap.exists()) {
+    docMetaCache.delete(path);
+    return null;
+  }
+  const d = existingSnap.data();
+  if (d && d.createdAt != null && typeof d.ownerId === 'string' && d.ownerId.length > 0) {
+    const meta = {
+      createdAt: d.createdAt,
+      ownerId: d.ownerId,
+      ...(typeof d.studioId === 'string' && d.studioId.length > 0 ? { studioId: d.studioId } : {}),
+    };
+    docMetaCache.set(path, meta);
+    return meta;
+  }
+  return {
+    createdAt: null,
+    ownerId: fallbackUid,
+  };
+}
+
+async function writeDocWithMetaRetry(
+  rawUid: string,
+  ref: ReturnType<typeof doc>,
+  path: string,
+  fallbackUid: string,
+  buildPayload: (
+    meta: { createdAt: unknown; ownerId: string; studioId?: string } | null
+  ) => Record<string, unknown>
+): Promise<void> {
+  if (!hasActiveVerifiedSession(rawUid)) return;
+  let meta = docMetaCache.get(path) ?? null;
+  if (!meta || meta.createdAt == null) {
+    try {
+      meta = await fetchServerDocMeta(ref, path, fallbackUid);
+    } catch (error) {
+      if (!hasActiveVerifiedSession(rawUid)) return;
+      handleFirestoreError(error, OperationType.GET, path);
+    }
+  }
+
+  let attemptedOp =
+    meta && meta.createdAt != null ? OperationType.UPDATE : OperationType.CREATE;
+  try {
+    await setDoc(ref, buildPayload(meta));
+  } catch (error) {
+    if (!hasActiveVerifiedSession(rawUid)) return;
+
+    if (isPermissionDeniedFirestoreError(error)) {
+      docMetaCache.delete(path);
+      try {
+        const refreshed = await fetchServerDocMeta(ref, path, fallbackUid);
+        if (refreshed && refreshed.createdAt != null) {
+          attemptedOp = OperationType.UPDATE;
+          await setDoc(ref, buildPayload(refreshed));
+          return;
+        }
+      } catch (retryError) {
+        if (!hasActiveVerifiedSession(rawUid)) return;
+        handleFirestoreError(retryError, attemptedOp, path);
+      }
+    }
+
+    handleFirestoreError(error, attemptedOp, path);
   }
 }
 
@@ -468,24 +522,14 @@ export async function pushSupplyToCloud(
     10000000,
     Math.max(0, Number(supply.remainingUnits ?? packCount * unitsPerPack) || 0)
   );
+  const rawCost = Number(supply.costPerPack);
+  const costPerPack = Number.isFinite(rawCost) ? Math.max(0, rawCost) : 0;
 
-  try {
-    let meta = docMetaCache.get(path);
-    if (!meta) {
-      const existingSnap = await getDoc(ref);
-      if (existingSnap.exists()) {
-        const d = existingSnap.data();
-        meta = {
-          createdAt: d.createdAt,
-          ownerId: typeof d.ownerId === 'string' ? d.ownerId : uid,
-        };
-        docMetaCache.set(path, meta);
-      }
-    }
-
-    await setDoc(ref, {
-      ownerId: meta?.ownerId ?? uid,
-      ...(target.isSharedStudio ? { studioId: SHARED_STUDIO_ID } : {}),
+  await writeDocWithMetaRetry(rawUid, ref, path, uid, (meta) => {
+    const hasValidServerMeta = Boolean(meta && meta.createdAt != null && meta.ownerId);
+    return {
+      ownerId: hasValidServerMeta ? meta!.ownerId : uid,
+      ...(target.isSharedStudio ? { studioId: meta?.studioId || SHARED_STUDIO_ID } : {}),
       id: supplyId,
       itemName: clampString((supply.itemName || '').trim() || 'Studio Supply', 160),
       category: safeCategory,
@@ -496,7 +540,7 @@ export async function pushSupplyToCloud(
       unitsPerPack,
       innerUnit: safeInnerUnit,
       remainingUnits,
-      costPerPack: Math.max(0, Number(supply.costPerPack) || 0),
+      costPerPack,
       supplier: clampString(supply.supplier || '', 160),
       purchaseDate: clampString(supply.purchaseDate || '', 32),
       openedDate: clampString(supply.openedDate || '', 32),
@@ -505,13 +549,10 @@ export async function pushSupplyToCloud(
       notes: clampString(supply.notes || '', 500),
       clientCreatedAt: clampString(supply.createdAt || new Date().toISOString(), 64),
       clientUpdatedAt: clampString(supply.updatedAt || new Date().toISOString(), 64),
-      createdAt: meta?.createdAt ?? serverTimestamp(),
+      createdAt: hasValidServerMeta ? meta!.createdAt : serverTimestamp(),
       updatedAt: serverTimestamp(),
-    });
-  } catch (error) {
-    if (!hasActiveVerifiedSession(rawUid)) return;
-    handleFirestoreError(error, OperationType.WRITE, path);
-  }
+    };
+  });
 }
 
 export async function deleteSupplyFromCloud(rawUid: string, rawSupplyId: string): Promise<void> {
@@ -537,7 +578,13 @@ function hydrateSupplyFromFirestore(
   docPath: string
 ): SupplyItem {
   if (data.createdAt && typeof data.ownerId === 'string') {
-    docMetaCache.set(docPath, { createdAt: data.createdAt, ownerId: data.ownerId });
+    docMetaCache.set(docPath, {
+      createdAt: data.createdAt,
+      ownerId: data.ownerId,
+      ...(typeof data.studioId === 'string' && data.studioId.length > 0
+        ? { studioId: data.studioId }
+        : {}),
+    });
   }
   const packCount = Math.max(1, Number(data.packCount) || 1);
   const unitsPerPack = Math.max(1, Number(data.unitsPerPack) || 1);
@@ -569,7 +616,13 @@ function hydrateSavedOrderFromFirestore(
   docPath: string
 ): SavedOrder {
   if (data.createdAt && typeof data.ownerId === 'string') {
-    docMetaCache.set(docPath, { createdAt: data.createdAt, ownerId: data.ownerId });
+    docMetaCache.set(docPath, {
+      createdAt: data.createdAt,
+      ownerId: data.ownerId,
+      ...(typeof data.studioId === 'string' && data.studioId.length > 0
+        ? { studioId: data.studioId }
+        : {}),
+    });
   }
   const defaultCatalogMap = new Map(INITIAL_PRODUCTS.map((p) => [p.id, p]));
   const rawLines = Array.isArray(data.lineItems) ? data.lineItems : [];
@@ -707,7 +760,13 @@ function extractCatalogOverride(
   docPath: string
 ): Partial<CatalogItem> {
   if (data.createdAt && typeof data.ownerId === 'string') {
-    docMetaCache.set(docPath, { createdAt: data.createdAt, ownerId: data.ownerId });
+    docMetaCache.set(docPath, {
+      createdAt: data.createdAt,
+      ownerId: data.ownerId,
+      ...(typeof data.studioId === 'string' && data.studioId.length > 0
+        ? { studioId: data.studioId }
+        : {}),
+    });
   }
   return {
     id: data.id,
@@ -787,7 +846,13 @@ export async function fetchCloudWorkspaceSnapshot(rawUid: string): Promise<{
     if (shopSnap.exists()) {
       const d = shopSnap.data();
       if (d.createdAt && typeof d.ownerId === 'string') {
-        docMetaCache.set(shopPath, { createdAt: d.createdAt, ownerId: d.ownerId });
+        docMetaCache.set(shopPath, {
+          createdAt: d.createdAt,
+          ownerId: d.ownerId,
+          ...(typeof d.studioId === 'string' && d.studioId.length > 0
+            ? { studioId: d.studioId }
+            : {}),
+        });
       }
       if (typeof d.clientUpdatedAt === 'string') {
         shopClientUpdatedAt = d.clientUpdatedAt;
@@ -974,6 +1039,20 @@ export async function fetchCloudWorkspaceSnapshot(rawUid: string): Promise<{
         }
       }
 
+      const existingSupplyIds = new Set(supplies.map((s) => s.id));
+      const legacySuppliesSnap = await getDocs(
+        query(collection(db, 'users', uid, 'supplies'), where('ownerId', '==', uid), limit(200))
+      ).catch(() => null);
+      if (legacySuppliesSnap) {
+        for (const d of legacySuppliesSnap.docs) {
+          const hydrated = hydrateSupplyFromFirestore(d.data(), `users/${uid}/supplies/${d.id}`);
+          if (!existingSupplyIds.has(hydrated.id)) {
+            supplies.push(hydrated);
+            await pushSupplyToCloud(rawUid, hydrated).catch(() => {});
+          }
+        }
+      }
+
       if (typeof localStorage !== 'undefined') {
         localStorage.setItem(migrationFlagKey, '1');
       }
@@ -1064,6 +1143,109 @@ export function subscribeCloudSupplies(
       }
       try {
         handleFirestoreError(error, OperationType.LIST, suppliesPath);
+      } catch (wrapped) {
+        if (onError) {
+          onError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+        }
+      }
+    }
+  );
+}
+
+export function subscribeCloudCatalog(
+  rawUid: string,
+  onCatalog: (cloudOverrides: Partial<CatalogItem>[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  if (!hasActiveVerifiedSession(rawUid)) {
+    return () => {};
+  }
+  const uid = sanitizeFirestoreId(rawUid);
+  const target = getWorkspaceTarget(uid);
+  const filterField = target.isSharedStudio ? 'studioId' : 'ownerId';
+  const catalogPath = `${target.rootCol}/${target.rootId}/catalog`;
+  const liveQuery = query(
+    collection(db, target.rootCol, target.rootId, 'catalog'),
+    where(filterField, '==', target.rootId),
+    limit(200)
+  );
+
+  return onSnapshot(
+    liveQuery,
+    (snapshot) => {
+      const cloudOverrides = snapshot.docs.map((d) =>
+        extractCatalogOverride(
+          d.data(),
+          `${target.rootCol}/${target.rootId}/catalog/${d.id}`
+        )
+      );
+      onCatalog(cloudOverrides);
+    },
+    (error) => {
+      if (!hasActiveVerifiedSession(rawUid)) {
+        return;
+      }
+      try {
+        handleFirestoreError(error, OperationType.LIST, catalogPath);
+      } catch (wrapped) {
+        if (onError) {
+          onError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+        }
+      }
+    }
+  );
+}
+
+export function subscribeCloudShopProfile(
+  rawUid: string,
+  onShop: (shopPatch: Partial<ShopProfile>, clientUpdatedAt: string | null) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  if (!hasActiveVerifiedSession(rawUid)) {
+    return () => {};
+  }
+  const uid = sanitizeFirestoreId(rawUid);
+  const target = getWorkspaceTarget(uid);
+  const shopPath = `${target.rootCol}/${target.rootId}/private/shopProfile`;
+  const ref = doc(db, target.rootCol, target.rootId, 'private', 'shopProfile');
+
+  return onSnapshot(
+    ref,
+    (snap) => {
+      if (!snap.exists()) return;
+      const d = snap.data();
+      if (d.createdAt && typeof d.ownerId === 'string') {
+        docMetaCache.set(shopPath, {
+          createdAt: d.createdAt,
+          ownerId: d.ownerId,
+          ...(typeof d.studioId === 'string' && d.studioId.length > 0
+            ? { studioId: d.studioId }
+            : {}),
+        });
+      }
+      const clientUpdatedAt =
+        typeof d.clientUpdatedAt === 'string' ? d.clientUpdatedAt : null;
+      const shopPatch = normalizeShopProfile({
+        businessName: d.businessName,
+        subBrand: d.subBrand,
+        tagline: d.tagline,
+        address: d.address,
+        phone: d.phone,
+        email: d.email,
+        accountName: d.accountName,
+        gcashNumber: d.gcashNumber,
+        mayaNumber: d.mayaNumber,
+        leadTimeNote: d.leadTimeNote,
+        invoicePrefix: d.invoicePrefix,
+      });
+      onShop(shopPatch, clientUpdatedAt);
+    },
+    (error) => {
+      if (!hasActiveVerifiedSession(rawUid)) {
+        return;
+      }
+      try {
+        handleFirestoreError(error, OperationType.GET, shopPath);
       } catch (wrapped) {
         if (onError) {
           onError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
