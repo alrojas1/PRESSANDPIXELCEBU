@@ -126,7 +126,7 @@ function exportMasterPricingToCSV(items: CatalogItem[]) {
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  window.setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
 export const MasterPricingView: React.FC<MasterPricingViewProps> = ({

@@ -515,5 +515,5 @@ export function exportOrdersToCSV(orders: SavedOrder[]): void {
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  window.setTimeout(() => URL.revokeObjectURL(url), 10000);
 }

@@ -16,215 +16,307 @@ import {
 } from '../types/printshop';
 import { formatCompactDate, resolveOrderPayments } from './formatters';
 
-let cachedOfficialLogoPng: string | null = null;
-let logoPreloadInFlight = false;
-let cachedOfficialBannerPng: string | null = null;
-let bannerPreloadInFlight = false;
-let cachedWatermarkPng: string | null = null;
-let watermarkPreloadInFlight = false;
-let cachedStudioQrPng: string | null = null;
-let studioQrPreloadInFlight = false;
-let cachedInstagramQrPng: string | null = null;
-let instagramQrPreloadInFlight = false;
-let cachedMessengerQrPng: string | null = null;
-let messengerQrPreloadInFlight = false;
-
-function preloadOfficialLogo(sourceUrl = OFFICIAL_WATERMARK_LOGO_URL, isFallback = false): void {
-  if (typeof window === 'undefined' || cachedOfficialLogoPng || logoPreloadInFlight) return;
-  logoPreloadInFlight = true;
-  const img = new Image();
-  img.crossOrigin = 'anonymous';
-  img.onload = () => {
-    logoPreloadInFlight = false;
-    try {
-      const size = 240;
-      const canvas = document.createElement('canvas');
-      canvas.width = size;
-      canvas.height = size;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, size, size);
-      const scale = Math.min(size / (img.width || 1), size / (img.height || 1));
-      const w = img.width * scale;
-      const h = img.height * scale;
-      ctx.drawImage(img, (size - w) / 2, (size - h) / 2, w, h);
-      cachedOfficialLogoPng = canvas.toDataURL('image/png');
-    } catch {
-      // Ignore canvas security/loading errors
-    }
-  };
-  img.onerror = () => {
-    logoPreloadInFlight = false;
-    if (!isFallback) {
-      preloadOfficialLogo(OFFICIAL_LOGO_URL, true);
-    }
-  };
-  img.src = sourceUrl;
+interface PdfImageAsset {
+  dataUrl: string;
+  format: 'PNG' | 'JPEG';
+  width: number;
+  height: number;
 }
 
-function preloadOfficialBanner(sourceUrl = OFFICIAL_BANNER_URL): void {
-  if (typeof window === 'undefined' || cachedOfficialBannerPng || bannerPreloadInFlight) return;
-  bannerPreloadInFlight = true;
-  const img = new Image();
-  img.crossOrigin = 'anonymous';
-  img.onload = () => {
-    bannerPreloadInFlight = false;
-    try {
-      const targetW = img.naturalWidth || img.width || 2000;
-      const targetH = img.naturalHeight || img.height || 576;
-      const canvas = document.createElement('canvas');
-      canvas.width = targetW;
-      canvas.height = targetH;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
-      ctx.fillStyle = '#080d2e';
-      ctx.fillRect(0, 0, targetW, targetH);
-      ctx.drawImage(img, 0, 0, targetW, targetH);
-      cachedOfficialBannerPng = canvas.toDataURL('image/jpeg', 0.94);
-    } catch {
-      // Ignore canvas security/loading errors
-    }
-  };
-  img.onerror = () => {
-    bannerPreloadInFlight = false;
-  };
-  img.src = sourceUrl;
-}
+const IMAGE_LOAD_TIMEOUT_MS = 4500;
+const PDF_ASSET_CACHE = new Map<string, PdfImageAsset>();
+const PDF_ASSET_IN_FLIGHT = new Map<string, Promise<PdfImageAsset | null>>();
 
-function preloadWatermarkLogo(sourceUrl = OFFICIAL_WATERMARK_LOGO_URL): void {
-  if (typeof window === 'undefined' || cachedWatermarkPng || watermarkPreloadInFlight) return;
-  watermarkPreloadInFlight = true;
-  const img = new Image();
-  img.crossOrigin = 'anonymous';
-  img.onload = () => {
-    watermarkPreloadInFlight = false;
-    try {
-      const size = 340;
-      const canvas = document.createElement('canvas');
-      canvas.width = size;
-      canvas.height = size;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, size, size);
-      ctx.globalAlpha = 0.085;
-      const scale = Math.min(size / (img.width || 1), size / (img.height || 1));
-      const w = img.width * scale;
-      const h = img.height * scale;
-      ctx.drawImage(img, (size - w) / 2, (size - h) / 2, w, h);
-      ctx.globalAlpha = 1;
-      cachedWatermarkPng = canvas.toDataURL('image/png');
-    } catch {
-      // Ignore canvas security/loading errors
-    }
-  };
-  img.onerror = () => {
-    watermarkPreloadInFlight = false;
-  };
-  img.src = sourceUrl;
-}
-
-function preloadQrTile(
-  sourceUrl: string,
-  options: {
-    mode: 'contain-white' | 'crop-bottom-black';
-    trimBottomPx?: number;
-    isInFlight: () => boolean;
-    setInFlight: (val: boolean) => void;
-    hasCached: () => boolean;
-    setCached: (dataUrl: string) => void;
+function loadHtmlImage(sourceUrl: string, timeoutMs = IMAGE_LOAD_TIMEOUT_MS): Promise<HTMLImageElement | null> {
+  if (typeof window === 'undefined' || !sourceUrl) {
+    return Promise.resolve(null);
   }
-): void {
-  if (typeof window === 'undefined' || options.hasCached() || options.isInFlight()) return;
-  options.setInFlight(true);
-  const img = new Image();
-  img.crossOrigin = 'anonymous';
-  img.onload = () => {
-    options.setInFlight(false);
-    try {
-      const size = 280;
-      const pad = 10;
-      const canvas = document.createElement('canvas');
-      canvas.width = size;
-      canvas.height = size;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
+  return new Promise((resolve) => {
+    const img = new Image();
+    let settled = false;
+    const finish = (result: HTMLImageElement | null) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      img.onload = null;
+      img.onerror = null;
+      resolve(result);
+    };
+    const timer = window.setTimeout(() => finish(null), timeoutMs);
 
-      const natW = img.naturalWidth || img.width || size;
-      const natH = img.naturalHeight || img.height || size;
-
-      if (options.mode === 'crop-bottom-black') {
-        ctx.fillStyle = '#000000';
-        ctx.fillRect(0, 0, size, size);
-        const sq = Math.min(natW, natH);
-        const sx = Math.max(0, Math.floor((natW - sq) / 2));
-        const sy = Math.max(0, natH - sq);
-        ctx.drawImage(img, sx, sy, sq, sq, pad, pad, size - pad * 2, size - pad * 2);
-      } else {
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, size, size);
-        const trimBottom = options.trimBottomPx ?? 0;
-        const srcH = Math.max(1, natH - trimBottom);
-        const inner = size - pad * 2;
-        const scale = Math.min(inner / natW, inner / srcH);
-        const dw = natW * scale;
-        const dh = srcH * scale;
-        ctx.drawImage(img, 0, 0, natW, srcH, (size - dw) / 2, (size - dh) / 2, dw, dh);
-      }
-
-      options.setCached(canvas.toDataURL('image/png'));
-    } catch {
-      // Ignore canvas security/loading errors
+    const isExternalHttp =
+      /^https?:\/\//i.test(sourceUrl) &&
+      !sourceUrl.startsWith(window.location.origin);
+    if (isExternalHttp) {
+      img.crossOrigin = 'anonymous';
     }
-  };
-  img.onerror = () => {
-    options.setInFlight(false);
-  };
-  img.src = sourceUrl;
-}
 
-function preloadAllQrTiles(): void {
-  preloadQrTile(QR_STUDIO_HUB_URL, {
-    mode: 'contain-white',
-    isInFlight: () => studioQrPreloadInFlight,
-    setInFlight: (val) => {
-      studioQrPreloadInFlight = val;
-    },
-    hasCached: () => Boolean(cachedStudioQrPng),
-    setCached: (dataUrl) => {
-      cachedStudioQrPng = dataUrl;
-    },
-  });
-  preloadQrTile(QR_INSTAGRAM_URL, {
-    mode: 'contain-white',
-    trimBottomPx: 4,
-    isInFlight: () => instagramQrPreloadInFlight,
-    setInFlight: (val) => {
-      instagramQrPreloadInFlight = val;
-    },
-    hasCached: () => Boolean(cachedInstagramQrPng),
-    setCached: (dataUrl) => {
-      cachedInstagramQrPng = dataUrl;
-    },
-  });
-  preloadQrTile(QR_MESSENGER_URL, {
-    mode: 'crop-bottom-black',
-    isInFlight: () => messengerQrPreloadInFlight,
-    setInFlight: (val) => {
-      messengerQrPreloadInFlight = val;
-    },
-    hasCached: () => Boolean(cachedMessengerQrPng),
-    setCached: (dataUrl) => {
-      cachedMessengerQrPng = dataUrl;
-    },
+    img.onload = () => {
+      if (typeof img.decode === 'function') {
+        img.decode().then(() => finish(img)).catch(() => finish(img));
+      } else {
+        finish(img);
+      }
+    };
+    img.onerror = () => finish(null);
+    img.src = sourceUrl;
   });
 }
 
-preloadOfficialLogo();
-preloadOfficialBanner();
-preloadWatermarkLogo();
-preloadAllQrTiles();
+function getCachedAsset(
+  cacheKey: string,
+  loader: () => Promise<PdfImageAsset | null>
+): Promise<PdfImageAsset | null> {
+  const cached = PDF_ASSET_CACHE.get(cacheKey);
+  if (cached) return Promise.resolve(cached);
+
+  const inFlight = PDF_ASSET_IN_FLIGHT.get(cacheKey);
+  if (inFlight) return inFlight;
+
+  const promise = loader()
+    .then((asset) => {
+      if (asset) {
+        PDF_ASSET_CACHE.set(cacheKey, asset);
+      }
+      return asset;
+    })
+    .finally(() => {
+      PDF_ASSET_IN_FLIGHT.delete(cacheKey);
+    });
+
+  PDF_ASSET_IN_FLIGHT.set(cacheKey, promise);
+  return promise;
+}
+
+function detectSupportedDataUrlFormat(dataUrl: string): 'PNG' | 'JPEG' | null {
+  if (/^data:image\/png[;,]/i.test(dataUrl)) return 'PNG';
+  if (/^data:image\/jpe?g[;,]/i.test(dataUrl)) return 'JPEG';
+  return null;
+}
+
+async function normalizeLogoSource(
+  sourceUrl: string,
+  fallbackUrl?: string
+): Promise<PdfImageAsset | null> {
+  let img = await loadHtmlImage(sourceUrl);
+  if (!img && fallbackUrl && fallbackUrl !== sourceUrl) {
+    img = await loadHtmlImage(fallbackUrl);
+  }
+  if (!img) return null;
+
+  try {
+    const size = 240;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, size, size);
+    const natW = img.naturalWidth || img.width || size;
+    const natH = img.naturalHeight || img.height || size;
+    const scale = Math.min(size / natW, size / natH);
+    const w = natW * scale;
+    const h = natH * scale;
+    ctx.drawImage(img, (size - w) / 2, (size - h) / 2, w, h);
+    return {
+      dataUrl: canvas.toDataURL('image/png'),
+      format: 'PNG',
+      width: size,
+      height: size,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function normalizeBannerSource(sourceUrl: string): Promise<PdfImageAsset | null> {
+  const img = await loadHtmlImage(sourceUrl);
+  if (!img) return null;
+
+  try {
+    const natW = img.naturalWidth || img.width || 2000;
+    const natH = img.naturalHeight || img.height || 576;
+    const maxW = 1800;
+    const scale = natW > maxW ? maxW / natW : 1;
+    const targetW = Math.max(1, Math.round(natW * scale));
+    const targetH = Math.max(1, Math.round(natH * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = targetW;
+    canvas.height = targetH;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.fillStyle = '#080d2e';
+    ctx.fillRect(0, 0, targetW, targetH);
+    ctx.drawImage(img, 0, 0, targetW, targetH);
+    return {
+      dataUrl: canvas.toDataURL('image/jpeg', 0.92),
+      format: 'JPEG',
+      width: targetW,
+      height: targetH,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function normalizeWatermarkSource(
+  sourceUrl: string,
+  fallbackUrl?: string
+): Promise<PdfImageAsset | null> {
+  let img = await loadHtmlImage(sourceUrl);
+  if (!img && fallbackUrl && fallbackUrl !== sourceUrl) {
+    img = await loadHtmlImage(fallbackUrl);
+  }
+  if (!img) return null;
+
+  try {
+    const size = 340;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, size, size);
+    ctx.globalAlpha = 0.085;
+    const natW = img.naturalWidth || img.width || size;
+    const natH = img.naturalHeight || img.height || size;
+    const scale = Math.min(size / natW, size / natH);
+    const w = natW * scale;
+    const h = natH * scale;
+    ctx.drawImage(img, (size - w) / 2, (size - h) / 2, w, h);
+    ctx.globalAlpha = 1;
+    return {
+      dataUrl: canvas.toDataURL('image/png'),
+      format: 'PNG',
+      width: size,
+      height: size,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function normalizeQrSource(
+  sourceUrl: string,
+  mode: 'contain-white' | 'crop-bottom-black',
+  trimBottomPx = 0
+): Promise<PdfImageAsset | null> {
+  const img = await loadHtmlImage(sourceUrl);
+  if (!img) return null;
+
+  try {
+    const size = 320;
+    const pad = 10;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+
+    const natW = img.naturalWidth || img.width || size;
+    const natH = img.naturalHeight || img.height || size;
+
+    if (mode === 'crop-bottom-black') {
+      ctx.fillStyle = '#000000';
+      ctx.fillRect(0, 0, size, size);
+      const sq = Math.min(natW, natH);
+      const sx = Math.max(0, Math.floor((natW - sq) / 2));
+      const sy = Math.max(0, natH - sq);
+      ctx.drawImage(img, sx, sy, sq, sq, pad, pad, size - pad * 2, size - pad * 2);
+    } else {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, size, size);
+      const srcH = Math.max(1, natH - trimBottomPx);
+      const inner = size - pad * 2;
+      const scale = Math.min(inner / natW, inner / srcH);
+      const dw = natW * scale;
+      const dh = srcH * scale;
+      ctx.drawImage(img, 0, 0, natW, srcH, (size - dw) / 2, (size - dh) / 2, dw, dh);
+    }
+
+    return {
+      dataUrl: canvas.toDataURL('image/png'),
+      format: 'PNG',
+      width: size,
+      height: size,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function resolveCustomOrDefaultBanner(
+  customBannerDataUrl?: string | null
+): Promise<PdfImageAsset | null> {
+  if (customBannerDataUrl && customBannerDataUrl.trim()) {
+    const directFormat = detectSupportedDataUrlFormat(customBannerDataUrl);
+    const cacheKey = `banner:custom:${customBannerDataUrl.slice(0, 64)}:${customBannerDataUrl.length}`;
+    if (directFormat) {
+      return getCachedAsset(cacheKey, async () => {
+        const img = await loadHtmlImage(customBannerDataUrl);
+        if (!img) return null;
+        return {
+          dataUrl: customBannerDataUrl,
+          format: directFormat,
+          width: img.naturalWidth || img.width || 2000,
+          height: img.naturalHeight || img.height || 576,
+        };
+      });
+    }
+    return getCachedAsset(cacheKey, () => normalizeBannerSource(customBannerDataUrl));
+  }
+  return getCachedAsset(`banner:official:${OFFICIAL_BANNER_URL}`, () =>
+    normalizeBannerSource(OFFICIAL_BANNER_URL)
+  );
+}
+
+async function resolveCustomOrDefaultLogo(
+  customLogoDataUrl?: string | null
+): Promise<PdfImageAsset | null> {
+  if (customLogoDataUrl && customLogoDataUrl.trim()) {
+    const cacheKey = `logo:custom:${customLogoDataUrl.slice(0, 64)}:${customLogoDataUrl.length}`;
+    return getCachedAsset(cacheKey, () =>
+      normalizeLogoSource(customLogoDataUrl, OFFICIAL_WATERMARK_LOGO_URL)
+    );
+  }
+  return getCachedAsset(`logo:official:${OFFICIAL_WATERMARK_LOGO_URL}`, () =>
+    normalizeLogoSource(OFFICIAL_WATERMARK_LOGO_URL, OFFICIAL_LOGO_URL)
+  );
+}
+
+async function resolveWatermark(
+  customLogoDataUrl?: string | null
+): Promise<PdfImageAsset | null> {
+  if (customLogoDataUrl && customLogoDataUrl.trim()) {
+    const cacheKey = `watermark:custom:${customLogoDataUrl.slice(0, 64)}:${customLogoDataUrl.length}`;
+    return getCachedAsset(cacheKey, () =>
+      normalizeWatermarkSource(customLogoDataUrl, OFFICIAL_WATERMARK_LOGO_URL)
+    );
+  }
+  return getCachedAsset(`watermark:official:${OFFICIAL_WATERMARK_LOGO_URL}`, () =>
+    normalizeWatermarkSource(OFFICIAL_WATERMARK_LOGO_URL, OFFICIAL_LOGO_URL)
+  );
+}
+
+function loadDefaultAssetsInBackground(): void {
+  if (typeof window === 'undefined') return;
+  void resolveCustomOrDefaultLogo(null);
+  void resolveCustomOrDefaultBanner(null);
+  void resolveWatermark(null);
+  void getCachedAsset(`qr:studio:${QR_STUDIO_HUB_URL}`, () =>
+    normalizeQrSource(QR_STUDIO_HUB_URL, 'contain-white')
+  );
+  void getCachedAsset(`qr:instagram:${QR_INSTAGRAM_URL}`, () =>
+    normalizeQrSource(QR_INSTAGRAM_URL, 'contain-white', 4)
+  );
+  void getCachedAsset(`qr:messenger:${QR_MESSENGER_URL}`, () =>
+    normalizeQrSource(QR_MESSENGER_URL, 'crop-bottom-black')
+  );
+}
+
+loadDefaultAssetsInBackground();
 
 interface PdfInvoiceParams {
   shop: ShopProfile;
@@ -271,18 +363,50 @@ function sanitizePdfText(text: string): string {
     .trim();
 }
 
-export function downloadInvoicePdf({
-  shop,
-  invoiceNumber,
-  documentType,
-  customer,
-  pricing,
-  totals,
-  dpPaidAmount,
-  downpaymentPaid,
-  deliveryPaidAmount,
-  orderStatus,
-}: PdfInvoiceParams): string {
+export function savePdfBlob(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.rel = 'noopener';
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  // Keep URL alive long enough for mobile/iframe download managers to finish reading
+  window.setTimeout(() => URL.revokeObjectURL(url), 15000);
+}
+
+export async function generateInvoicePdfBlob(
+  params: PdfInvoiceParams
+): Promise<{ blob: Blob; filename: string }> {
+  const {
+    shop,
+    invoiceNumber,
+    documentType,
+    customer,
+    pricing,
+    totals,
+    dpPaidAmount,
+    downpaymentPaid,
+    deliveryPaidAmount,
+    orderStatus,
+  } = params;
+  const [bannerAsset, logoAsset, watermarkAsset, studioQrAsset, instagramQrAsset, messengerQrAsset] =
+    await Promise.all([
+      resolveCustomOrDefaultBanner(shop.customBannerDataUrl),
+      resolveCustomOrDefaultLogo(shop.customLogoDataUrl),
+      resolveWatermark(shop.customLogoDataUrl),
+      getCachedAsset(`qr:studio:${QR_STUDIO_HUB_URL}`, () =>
+        normalizeQrSource(QR_STUDIO_HUB_URL, 'contain-white')
+      ),
+      getCachedAsset(`qr:instagram:${QR_INSTAGRAM_URL}`, () =>
+        normalizeQrSource(QR_INSTAGRAM_URL, 'contain-white', 4)
+      ),
+      getCachedAsset(`qr:messenger:${QR_MESSENGER_URL}`, () =>
+        normalizeQrSource(QR_MESSENGER_URL, 'crop-bottom-black')
+      ),
+    ]);
+
   const payments = resolveOrderPayments({
     grandTotal: totals.grandTotal,
     requiredDownpayment: totals.requiredDownpayment,
@@ -298,6 +422,19 @@ export function downloadInvoicePdf({
     orientation: 'portrait',
     unit: 'mm',
     format: 'a4',
+    compress: true,
+  });
+
+  const titleText = sanitizePdfText(`${shop.businessName} ${shop.subBrand}`) || 'PRESS & PIXEL CEBU';
+  const refLabel = sanitizePdfText(invoiceNumber) || 'DRAFT';
+  doc.setProperties({
+    title: `${refLabel} - ${titleText}`,
+    subject:
+      documentType === 'Quotation'
+        ? 'Order Summary & Payment Note'
+        : 'Acknowledgement Receipt',
+    author: titleText,
+    creator: titleText,
   });
 
   const pageWidth = doc.internal.pageSize.getWidth();
@@ -306,22 +443,6 @@ export function downloadInvoicePdf({
   const contentWidth = pageWidth - margin * 2;
   let y = 14;
 
-  // Header Banner (showcases official Press & Pixel Cebu banner with motto + crisp document info)
-  if (!cachedOfficialLogoPng && !shop.customLogoDataUrl) {
-    preloadOfficialLogo();
-  }
-  if (!cachedOfficialBannerPng && !shop.customBannerDataUrl) {
-    preloadOfficialBanner();
-  }
-  if (!cachedWatermarkPng) {
-    preloadWatermarkLogo();
-  }
-  preloadAllQrTiles();
-
-  const bannerData = shop.customBannerDataUrl || cachedOfficialBannerPng;
-  const logoData = shop.customLogoDataUrl || cachedOfficialLogoPng;
-
-  const titleText = sanitizePdfText(`${shop.businessName} ${shop.subBrand}`) || 'PRESS & PIXEL CEBU';
   const taglineText = sanitizePdfText(shop.tagline.toUpperCase());
   const addressText = sanitizePdfText(shop.address);
   const contactLineText = sanitizePdfText(
@@ -331,33 +452,37 @@ export function downloadInvoicePdf({
     documentType === 'Quotation'
       ? 'ORDER SUMMARY & PAYMENT NOTE'
       : 'ACKNOWLEDGEMENT RECEIPT';
-  const refText = `#${sanitizePdfText(invoiceNumber) || 'DRAFT'}`;
+  const refText = `#${refLabel}`;
   const datesText = sanitizePdfText(
     `Date: ${formatCompactDate(customer.orderDate)} | Due: ${formatCompactDate(customer.dueDate)}`
   );
 
   let headerHeight = 44;
 
-  if (bannerData) {
+  if (bannerAsset) {
     let topBandHeight = Number(((contentWidth * 576) / 2000).toFixed(1));
-    try {
-      const props = doc.getImageProperties(bannerData);
-      if (props.width > 0 && props.height > 0) {
-        topBandHeight = Math.min(
-          60,
-          Number(((contentWidth * props.height) / props.width).toFixed(1))
-        );
-      }
-    } catch {
-      // Fall back to default 2000x576 aspect ratio
+    if (bannerAsset.width > 0 && bannerAsset.height > 0) {
+      topBandHeight = Math.min(
+        60,
+        Number(((contentWidth * bannerAsset.height) / bannerAsset.width).toFixed(1))
+      );
     }
     const gapBetween = 3.5;
 
     // 1. Topmost Wide Official Banner (exact natural aspect ratio)
     try {
-      doc.addImage(bannerData, margin, y, contentWidth, topBandHeight);
+      doc.addImage(
+        bannerAsset.dataUrl,
+        bannerAsset.format,
+        margin,
+        y,
+        contentWidth,
+        topBandHeight,
+        undefined,
+        'FAST'
+      );
     } catch {
-      // Skip banner image if format is unsupported
+      // Skip banner image if unsupported
     }
 
     // 2. Two Parallel Dark Rounded Cards Side-by-Side (1.52fr Left / 1fr Right)
@@ -365,6 +490,9 @@ export function downloadInvoicePdf({
     const cardGap = 3.5;
     const leftCardW = Number((((contentWidth - cardGap) * 1.52) / 2.52).toFixed(2));
     const rightCardW = Number((contentWidth - cardGap - leftCardW).toFixed(2));
+    const rightCardX = margin + leftCardW + cardGap;
+    const rightEdge = rightCardX + rightCardW - 3.5;
+    const rightInnerW = rightCardW - 7;
     const logoBoxSize = 21.5;
     const infoX = margin + 3.5 + logoBoxSize + 3;
     const infoMaxW = leftCardW - (logoBoxSize + 10);
@@ -389,22 +517,46 @@ export function downloadInvoicePdf({
       titleLines.length * 4 +
       (tagLines.length > 0 ? tagLines.length * 3.1 + 1.4 : 0) +
       (addrLines.length + phoneLines.length + emailLines.length) * 3.3;
-    const cardH = Math.max(33, companyTextH + 8);
+
+    // Measure right card dynamically so wrapped Status/heading text never clips or overflows
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.2);
+    const rightHeadingLines = doc.splitTextToSize(docHeading, rightInnerW) as string[];
+    doc.setFontSize(11.5);
+    const rightRefLines = doc.splitTextToSize(refText, rightInnerW) as string[];
+    doc.setFontSize(7);
+    const statusBadgeText = sanitizePdfText(
+      isCompletedOrDelivered ? 'Completed & Paid in Full' : orderStatus || 'Quoted'
+    );
+    const statusBadgeLines = doc.splitTextToSize(statusBadgeText, Math.max(20, rightInnerW - 14)) as string[];
+
+    const rightTopH = 6.5 + rightHeadingLines.length * 3.4 + 1.6 + rightRefLines.length * 4.8 + 2.5;
+    const rightKvH = 4.1 + 3.9 + 3.9 + statusBadgeLines.length * 3.2 + 2.2;
+    const cardH = Math.max(34, companyTextH + 8, rightTopH + rightKvH);
 
     doc.setFillColor(11, 18, 36);
     doc.roundedRect(margin, rowY, leftCardW, cardH, 2.5, 2.5, 'F');
-    doc.roundedRect(margin + leftCardW + cardGap, rowY, rightCardW, cardH, 2.5, 2.5, 'F');
+    doc.roundedRect(rightCardX, rowY, rightCardW, cardH, 2.5, 2.5, 'F');
 
     // Left Card: White Square Logo Box + Company Details
-    if (logoData) {
+    if (logoAsset) {
       try {
         const logoX = margin + 3.5;
         const logoY = rowY + (cardH - logoBoxSize) / 2;
         doc.setFillColor(255, 255, 255);
         doc.roundedRect(logoX, logoY, logoBoxSize, logoBoxSize, 1.5, 1.5, 'F');
-        doc.addImage(logoData, logoX + 1, logoY + 1, logoBoxSize - 2, logoBoxSize - 2);
+        doc.addImage(
+          logoAsset.dataUrl,
+          logoAsset.format,
+          logoX + 1,
+          logoY + 1,
+          logoBoxSize - 2,
+          logoBoxSize - 2,
+          undefined,
+          'FAST'
+        );
       } catch {
-        // Skip logo image if format is unsupported
+        // Skip logo image if unsupported
       }
     }
 
@@ -447,23 +599,20 @@ export function downloadInvoicePdf({
     }
 
     // Right Card: Order Summary & Payment Note with Aligned Key-Value Rows
-    const rightCardX = margin + leftCardW + cardGap;
-    const rightEdge = rightCardX + rightCardW - 3.5;
-    const rightInnerW = rightCardW - 7;
     let ryHead = rowY + 6.5;
 
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.2);
     doc.setTextColor(252, 211, 77);
-    doc.text(docHeading, rightCardX + 3.5, ryHead, { maxWidth: rightInnerW });
+    doc.text(rightHeadingLines, rightCardX + 3.5, ryHead);
 
-    ryHead += 5.5;
+    ryHead += rightHeadingLines.length * 3.4 + 2;
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(11.5);
     doc.setTextColor(255, 255, 255);
-    doc.text(refText, rightCardX + 3.5, ryHead, { maxWidth: rightInnerW });
+    doc.text(rightRefLines, rightCardX + 3.5, ryHead);
 
-    const dividerY = rowY + cardH - 15;
+    const dividerY = rowY + cardH - rightKvH;
     doc.setDrawColor(51, 65, 85);
     doc.line(rightCardX + 3.5, dividerY, rightEdge, dividerY);
 
@@ -498,16 +647,11 @@ export function downloadInvoicePdf({
     } else {
       doc.setTextColor(253, 230, 138);
     }
-    doc.text(
-      sanitizePdfText(isCompletedOrDelivered ? 'Completed & Paid in Full' : orderStatus || 'Quoted'),
-      rightEdge,
-      kvY,
-      { align: 'right', maxWidth: rightInnerW - 14 }
-    );
+    doc.text(statusBadgeLines, rightEdge, kvY, { align: 'right' });
 
     headerHeight = topBandHeight + gapBetween + cardH;
   } else {
-    const hasLogo = Boolean(logoData);
+    const hasLogo = Boolean(logoAsset);
     const logoOffset = hasLogo ? 22 : 0;
     const leftHeaderMaxW = contentWidth * 0.56 - logoOffset;
     const rightHeaderMaxW = contentWidth * 0.4;
@@ -529,13 +673,22 @@ export function downloadInvoicePdf({
     doc.setFillColor(15, 23, 66);
     doc.roundedRect(margin, y, contentWidth, headerHeight, 3, 3, 'F');
 
-    if (logoData) {
+    if (logoAsset) {
       try {
         doc.setFillColor(255, 255, 255);
         doc.roundedRect(pageWidth - margin - 24, y + 5, 19, 19, 2, 2, 'F');
-        doc.addImage(logoData, pageWidth - margin - 23.5, y + 5.5, 18, 18);
+        doc.addImage(
+          logoAsset.dataUrl,
+          logoAsset.format,
+          pageWidth - margin - 23.5,
+          y + 5.5,
+          18,
+          18,
+          undefined,
+          'FAST'
+        );
       } catch {
-        // Skip logo image if data format is unsupported
+        // Skip logo image if unsupported
       }
     }
 
@@ -588,7 +741,7 @@ export function downloadInvoicePdf({
 
   y += headerHeight + 6;
 
-  // Client & Fulfillment Info Boxes with dynamic text wrapping (never overflows or overlaps)
+  // Client & Fulfillment Info Boxes with dynamic text wrapping
   const halfWidth = (contentWidth - 6) / 2;
   const boxInnerWidth = halfWidth - 8;
 
@@ -615,7 +768,9 @@ export function downloadInvoicePdf({
   doc.setFontSize(8);
   const contactLines = doc.splitTextToSize(contactRaw, boxInnerWidth) as string[];
   const statusLines = doc.splitTextToSize(statusRaw, boxInnerWidth) as string[];
-  const notesLines = notesRaw ? (doc.splitTextToSize(notesRaw, boxInnerWidth) as string[]) : [];
+  const notesLines = notesRaw
+    ? (doc.splitTextToSize(`Notes: ${notesRaw}`, boxInnerWidth) as string[])
+    : [];
 
   const leftHeight = 10 + clientNameLines.length * 4.5 + 1.5 + contactLines.length * 4 + 4;
   const rightHeight =
@@ -678,12 +833,22 @@ export function downloadInvoicePdf({
   y += infoBoxHeight + 7;
 
   const drawBodyWatermark = () => {
-    if (!cachedWatermarkPng) return;
+    if (!watermarkAsset) return;
     try {
       const wmSize = 104;
       const wmX = (pageWidth - wmSize) / 2;
-      const wmY = Math.max(y + 12, (pageHeight - wmSize) / 2 + 8);
-      doc.addImage(cachedWatermarkPng, wmX, wmY, wmSize, wmSize);
+      const wmY = Math.max(y + 8, (pageHeight - wmSize) / 2 + 8);
+      if (wmY + wmSize > pageHeight - 18) return;
+      doc.addImage(
+        watermarkAsset.dataUrl,
+        watermarkAsset.format,
+        wmX,
+        wmY,
+        wmSize,
+        wmSize,
+        undefined,
+        'FAST'
+      );
     } catch {
       // Skip watermark if unsupported
     }
@@ -716,14 +881,29 @@ export function downloadInvoicePdf({
 
   drawTableHeader();
 
-  const ensureSpace = (needed: number) => {
-    if (y + needed > pageHeight - 20) {
+  const ensureSpace = (needed: number, repeatTableHeader = true) => {
+    if (y + needed > pageHeight - 21) {
       doc.addPage();
       y = 16;
       drawBodyWatermark();
-      drawTableHeader();
+      if (repeatTableHeader) {
+        drawTableHeader();
+      }
     }
   };
+
+  const hasAnyLine =
+    totals.lines.length > 0 ||
+    totals.layoutFee > 0 ||
+    (pricing.rushEnabled && totals.rushFeeAmount > 0);
+
+  if (!hasAnyLine) {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9);
+    doc.setTextColor(100, 116, 139);
+    doc.text('No line items added yet.', pageWidth / 2, y + 8, { align: 'center' });
+    y += 16;
+  }
 
   // Line items with dynamic multi-line wrapping
   for (const line of totals.lines) {
@@ -831,15 +1011,13 @@ export function downloadInvoicePdf({
   }
 
   y += 4;
-  if (y + 58 > pageHeight - 16) {
-    doc.addPage();
-    y = 16;
-  }
+  ensureSpace(62, false);
 
   // Payment Instructions & Totals Footer Block
-  const leftWidth = contentWidth * 0.48;
-  const rightX = margin + contentWidth * 0.52;
+  const leftWidth = contentWidth * 0.46;
+  const rightX = margin + contentWidth * 0.5;
   const rightEnd = pageWidth - margin;
+  const rightLabelMaxW = Math.max(36, rightEnd - rightX - 31);
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
@@ -886,87 +1064,113 @@ export function downloadInvoicePdf({
   doc.text(leadTimeLines, margin, y + 7 + payBoxHeight + 5);
   const leftBottomY = y + 7 + payBoxHeight + 5 + leadTimeLines.length * 3.5;
 
-  // Totals Breakdown (Right Column)
+  // Totals Breakdown (Right Column with wrap-safe labels so amounts never collide)
   let ty = y + 4;
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9);
-  doc.setTextColor(71, 85, 105);
-  doc.text('Total Units', rightX, ty);
-  doc.setFont('helvetica', 'bold');
-  doc.text(`${totals.totalUnits} pcs`, rightEnd, ty, { align: 'right' });
+  const drawTotalsRow = (
+    label: string,
+    valueText: string,
+    fontSize: number,
+    labelColor: [number, number, number],
+    valueColor: [number, number, number],
+    boldLabel = true,
+    extraGap = 1.8
+  ) => {
+    doc.setFont('helvetica', boldLabel ? 'bold' : 'normal');
+    doc.setFontSize(fontSize);
+    const wrapped = doc.splitTextToSize(label, rightLabelMaxW) as string[];
+    doc.setTextColor(labelColor[0], labelColor[1], labelColor[2]);
+    doc.text(wrapped, rightX, ty);
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(valueColor[0], valueColor[1], valueColor[2]);
+    doc.text(valueText, rightEnd, ty, { align: 'right' });
+    const lineHeight = fontSize * 0.43;
+    ty += wrapped.length * lineHeight + extraGap;
+  };
 
-  ty += 4;
+  drawTotalsRow('Total Units', `${totals.totalUnits} pcs`, 9, [71, 85, 105], [15, 23, 42], false, 0.2);
+
   doc.setDrawColor(15, 23, 42);
   doc.setLineWidth(0.5);
   doc.line(rightX, ty, rightEnd, ty);
 
   ty += 6;
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10.5);
-  doc.setTextColor(15, 23, 42);
-  doc.text('TOTAL AMOUNT', rightX, ty);
-  doc.setTextColor(29, 78, 216);
-  doc.text(formatPdfPHP(totals.grandTotal), rightEnd, ty, { align: 'right' });
-
-  ty += 3;
+  drawTotalsRow(
+    'TOTAL AMOUNT',
+    formatPdfPHP(totals.grandTotal),
+    10.5,
+    [15, 23, 42],
+    [29, 78, 216],
+    true,
+    -1.2
+  );
   doc.line(rightX, ty, rightEnd, ty);
   doc.setLineWidth(0.2);
+  ty += 5.5;
 
   if (!payments.isFullyPaid) {
-    ty += 6;
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8.5);
-    doc.setTextColor(109, 40, 217);
-    doc.text(`${pricing.downpaymentPercent}% Downpayment Required`, rightX, ty);
-    doc.text(formatPdfPHP(totals.requiredDownpayment), rightEnd, ty, { align: 'right' });
+    drawTotalsRow(
+      `${pricing.downpaymentPercent}% Downpayment Required`,
+      formatPdfPHP(totals.requiredDownpayment),
+      8.5,
+      [109, 40, 217],
+      [109, 40, 217],
+      true,
+      1.8
+    );
   }
 
-  ty += 5.5;
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.setTextColor(51, 65, 85);
-  doc.text('Downpayment Paid by Client', rightX, ty);
-  doc.text(formatPdfPHP(payments.downpaymentPaid), rightEnd, ty, { align: 'right' });
+  drawTotalsRow(
+    'Downpayment Paid by Client',
+    formatPdfPHP(payments.downpaymentPaid),
+    8.5,
+    [51, 65, 85],
+    [15, 23, 42],
+    true,
+    1.8
+  );
 
   if (payments.deliveryPaidAmount > 0 || isCompletedOrDelivered) {
-    ty += 5.5;
-    doc.setTextColor(51, 65, 85);
-    doc.text('Paid Upon / After Delivery', rightX, ty);
-    doc.text(formatPdfPHP(payments.deliveryPaidAmount), rightEnd, ty, { align: 'right' });
+    drawTotalsRow(
+      'Paid Upon / After Delivery',
+      formatPdfPHP(payments.deliveryPaidAmount),
+      8.5,
+      [51, 65, 85],
+      [15, 23, 42],
+      true,
+      1.8
+    );
   }
 
   if (payments.totalReceived > 0 || isCompletedOrDelivered) {
-    ty += 6;
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(9.5);
-    doc.setTextColor(4, 120, 87);
-    doc.text(
+    drawTotalsRow(
       isCompletedOrDelivered ? 'TOTAL RECEIVED (COMPLETED)' : 'Total Amount Received',
-      rightX,
-      ty
+      formatPdfPHP(payments.totalReceived),
+      9,
+      [4, 120, 87],
+      [4, 120, 87],
+      true,
+      2.2
     );
-    doc.text(formatPdfPHP(payments.totalReceived), rightEnd, ty, { align: 'right' });
   }
 
-  ty += 6;
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9.5);
-  doc.setTextColor(15, 23, 42);
-  doc.text(
+  drawTotalsRow(
     payments.isFullyPaid
       ? 'Remaining Balance Due'
       : payments.totalReceived > 0
       ? 'Remaining Balance Due'
       : 'Balance Upon Completion / Delivery',
-    rightX,
-    ty
+    formatPdfPHP(payments.remainingBalance),
+    9.2,
+    [15, 23, 42],
+    [15, 23, 42],
+    true,
+    1.5
   );
-  doc.text(formatPdfPHP(payments.remainingBalance), rightEnd, ty, { align: 'right' });
 
   // Social Media & Studio QR Showcase Block
   const qrBlockHeight = 47;
-  let qrBoxY = Math.max(leftBottomY, ty + 3) + 4;
-  if (qrBoxY + qrBlockHeight > pageHeight - 19) {
+  let qrBoxY = Math.max(leftBottomY, ty + 2) + 4;
+  if (qrBoxY + qrBlockHeight > pageHeight - 20) {
     doc.addPage();
     y = 16;
     qrBoxY = 16;
@@ -1007,7 +1211,7 @@ export function downloadInvoicePdf({
   const tileH = 30.2;
 
   const qrTiles: Array<{
-    image: string | null;
+    image: PdfImageAsset | null;
     channel: string;
     title: string;
     teaser: string;
@@ -1015,21 +1219,21 @@ export function downloadInvoicePdf({
     darkFrame?: boolean;
   }> = [
     {
-      image: cachedStudioQrPng,
+      image: studioQrAsset,
       channel: '01 - STUDIO HUB',
       title: 'Press & Pixel Page',
       teaser: 'Finished prints & bundle promos',
       accent: [37, 99, 235],
     },
     {
-      image: cachedInstagramQrPng,
+      image: instagramQrAsset,
       channel: '02 - INSTAGRAM',
       title: '@press.pixelcebu',
       teaser: 'Pressing reels & custom gift ideas',
       accent: [225, 29, 72],
     },
     {
-      image: cachedMessengerQrPng,
+      image: messengerQrAsset,
       channel: '03 - MESSENGER',
       title: '@PressPixelCebu',
       teaser: 'Fast artwork chat & rush slots',
@@ -1069,7 +1273,16 @@ export function downloadInvoicePdf({
 
     if (tile.image) {
       try {
-        doc.addImage(tile.image, qrX + 0.6, qrImgY + 0.6, qrBoxSize - 1.2, qrBoxSize - 1.2);
+        doc.addImage(
+          tile.image.dataUrl,
+          tile.image.format,
+          qrX + 0.6,
+          qrImgY + 0.6,
+          qrBoxSize - 1.2,
+          qrBoxSize - 1.2,
+          undefined,
+          'FAST'
+        );
       } catch {
         // Ignore image placement issues
       }
@@ -1078,7 +1291,7 @@ export function downloadInvoicePdf({
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.2);
     doc.setTextColor(15, 23, 42);
-    doc.text(tile.title, tx + tileW / 2, tileY + 26.2, { align: 'center' });
+    doc.text(tile.title, tx + tileW / 2, tileY + 26.2, { align: 'center', maxWidth: tileW - 3 });
 
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(5.6);
@@ -1097,30 +1310,44 @@ export function downloadInvoicePdf({
     { align: 'center' }
   );
 
-  // Footer
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.setTextColor(15, 23, 42);
-  doc.text(
-    sanitizePdfText(`Thank you for supporting ${shop.businessName} ${shop.subBrand}!`),
-    pageWidth / 2,
-    pageHeight - 14,
-    { align: 'center' }
-  );
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.5);
-  doc.setTextColor(71, 85, 105);
-  doc.text(
-    'For internal tracking and payment acknowledgment only. Not a BIR-registered invoice.',
-    pageWidth / 2,
-    pageHeight - 9.5,
-    { align: 'center' }
-  );
+  // Draw Footer & Page Numbers consistently on every page
+  const totalPages = doc.getNumberOfPages();
+  const thankYouLine = sanitizePdfText(`Thank you for supporting ${shop.businessName} ${shop.subBrand}!`);
+  const disclaimerLine =
+    'For internal tracking and payment acknowledgment only. Not a BIR-registered invoice.';
+
+  for (let p = 1; p <= totalPages; p += 1) {
+    doc.setPage(p);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.2);
+    doc.setTextColor(15, 23, 42);
+    doc.text(thankYouLine, pageWidth / 2, pageHeight - 13.5, { align: 'center' });
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.2);
+    doc.setTextColor(71, 85, 105);
+    doc.text(disclaimerLine, pageWidth / 2, pageHeight - 9.2, { align: 'center' });
+
+    if (totalPages > 1) {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(6.8);
+      doc.setTextColor(100, 116, 139);
+      doc.text(`Page ${p} of ${totalPages}`, pageWidth - margin, pageHeight - 9.2, {
+        align: 'right',
+      });
+    }
+  }
 
   const safeFileBase = (sanitizePdfText(invoiceNumber) || 'Press-Pixel-Invoice')
     .replace(/[^a-zA-Z0-9_-]+/g, '_')
     .replace(/^_+|_+$/g, '');
   const filename = `${safeFileBase || 'Invoice'}.pdf`;
-  doc.save(filename);
+  const blob = doc.output('blob');
+  return { blob, filename };
+}
+
+export async function downloadInvoicePdf(params: PdfInvoiceParams): Promise<string> {
+  const { blob, filename } = await generateInvoicePdfBlob(params);
+  savePdfBlob(blob, filename);
   return filename;
 }

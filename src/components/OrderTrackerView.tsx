@@ -330,7 +330,7 @@ export const OrderTrackerView: React.FC<OrderTrackerViewProps> = ({
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    window.setTimeout(() => URL.revokeObjectURL(url), 10000);
   };
 
   const handleImportFile = (e: React.ChangeEvent<HTMLInputElement>) => {

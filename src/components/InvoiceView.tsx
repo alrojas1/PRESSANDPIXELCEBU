@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Check,
@@ -7,6 +7,7 @@ import {
   Download,
   Globe,
   Instagram,
+  Loader2,
   MessageCircle,
   Printer,
   QrCode,
@@ -29,7 +30,11 @@ import {
   ShopProfile,
 } from '../types/printshop';
 import { formatCompactDate, formatPHP, resolveOrderPayments } from '../utils/formatters';
-import { downloadInvoicePdf } from '../utils/pdfInvoice';
+import {
+  downloadInvoicePdf,
+  generateInvoicePdfBlob,
+  savePdfBlob,
+} from '../utils/pdfInvoice';
 
 const ORDER_STATUSES: OrderStatus[] = [
   'Quoted (Pending DP)',
@@ -89,7 +94,39 @@ export const InvoiceView: React.FC<InvoiceViewProps> = ({
   onSaveAsNewOrder,
   onBackToCalculator,
 }) => {
-  const [printNotice, setPrintNotice] = useState<string | null>(null);
+  const [printNotice, setPrintNotice] = useState<{
+    message: string;
+    tone: 'info' | 'error';
+  } | null>(null);
+  const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
+  const [isPrinting, setIsPrinting] = useState(false);
+  const [pdfPreview, setPdfPreview] = useState<{
+    blob: Blob;
+    url: string;
+    filename: string;
+    reason: string;
+  } | null>(null);
+  const pdfIframeRef = useRef<HTMLIFrameElement | null>(null);
+  const cleanupPrintRef = useRef<(() => void) | null>(null);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      cleanupPrintRef.current?.();
+      cleanupPrintRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (pdfPreview?.url) {
+        URL.revokeObjectURL(pdfPreview.url);
+      }
+    };
+  }, [pdfPreview?.url]);
+
   const payments = resolveOrderPayments({
     grandTotal: totals.grandTotal,
     requiredDownpayment: totals.requiredDownpayment,
@@ -100,60 +137,196 @@ export const InvoiceView: React.FC<InvoiceViewProps> = ({
   });
   const isCompletedOrDelivered =
     orderStatus === 'Fully Paid — Completed' || payments.isFullyPaid;
-  const hasAnyLine = totals.lines.length > 0 || totals.layoutFee > 0;
+  const hasAnyLine =
+    totals.lines.length > 0 ||
+    totals.layoutFee > 0 ||
+    (pricing.rushEnabled && totals.rushFeeAmount > 0);
   const canSaveOrder = hasAnyLine || customer.name.trim() !== '' || customer.contact.trim() !== '';
+  const isExportBusy = isDownloadingPdf || isPrinting;
 
-  const handleDownloadPdf = () => {
-    if (!hasAnyLine) return;
-    const filename = downloadInvoicePdf({
-      shop,
-      invoiceNumber,
-      documentType,
-      customer,
-      pricing,
-      totals,
-      dpPaidAmount: payments.totalReceived,
-      downpaymentPaid: payments.downpaymentPaid,
-      deliveryPaidAmount: payments.deliveryPaidAmount,
-      orderStatus,
-    });
-    setPrintNotice(`Downloaded ${filename}. Open the file to print or send to your client.`);
+  const buildPdfParams = () => ({
+    shop,
+    invoiceNumber,
+    documentType,
+    customer,
+    pricing,
+    totals,
+    dpPaidAmount: payments.totalReceived,
+    downpaymentPaid: payments.downpaymentPaid,
+    deliveryPaidAmount: payments.deliveryPaidAmount,
+    orderStatus,
+  });
+
+  const openPdfPrintModal = async (reason: string) => {
+    try {
+      const { blob, filename } = await generateInvoicePdfBlob(buildPdfParams());
+      if (!isMountedRef.current) return;
+      const url = URL.createObjectURL(blob);
+      setPdfPreview((prev) => {
+        if (prev?.url) URL.revokeObjectURL(prev.url);
+        return { blob, url, filename, reason };
+      });
+    } catch {
+      if (isMountedRef.current) {
+        setPrintNotice({
+          tone: 'error',
+          message: 'Could not prepare the print PDF. Please try Download PDF again.',
+        });
+      }
+    }
   };
 
-  const handlePrint = () => {
-    if (!hasAnyLine) return;
+  const closePdfPreview = () => {
+    setPdfPreview((prev) => {
+      if (prev?.url) URL.revokeObjectURL(prev.url);
+      return null;
+    });
+  };
+
+  const handleDownloadPdf = async () => {
+    if (!hasAnyLine || isExportBusy) return;
+    setIsDownloadingPdf(true);
+    setPrintNotice(null);
+    try {
+      const filename = await downloadInvoicePdf(buildPdfParams());
+      if (isMountedRef.current) {
+        setPrintNotice({
+          tone: 'info',
+          message: `Downloaded ${filename}. Open the file to print or send to your client.`,
+        });
+      }
+    } catch {
+      if (isMountedRef.current) {
+        setPrintNotice({
+          tone: 'error',
+          message: 'Could not generate the PDF right now. Please try again.',
+        });
+      }
+    } finally {
+      if (isMountedRef.current) {
+        setIsDownloadingPdf(false);
+      }
+    }
+  };
+
+  const triggerDirectWindowPrint = (onBlocked?: () => void) => {
+    cleanupPrintRef.current?.();
+    cleanupPrintRef.current = null;
+
+    const originalTitle = document.title;
+    const cleanRef = (invoiceNumber || 'Invoice').trim().replace(/[^\w\- ]+/g, '');
+    document.title = `${cleanRef || 'Invoice'} - ${shop.businessName} ${shop.subBrand}`;
+
     let printDialogOpened = false;
+    let fallbackTimer: number | null = null;
+    let titleRestoreTimer: number | null = null;
+
+    const restoreTitle = () => {
+      if (document.title !== originalTitle) {
+        document.title = originalTitle;
+      }
+    };
+
+    const cleanup = () => {
+      if (fallbackTimer !== null) {
+        window.clearTimeout(fallbackTimer);
+        fallbackTimer = null;
+      }
+      if (titleRestoreTimer !== null) {
+        window.clearTimeout(titleRestoreTimer);
+        titleRestoreTimer = null;
+      }
+      window.removeEventListener('beforeprint', onBeforePrint);
+      window.removeEventListener('afterprint', onAfterPrint);
+      restoreTitle();
+      if (cleanupPrintRef.current === cleanup) {
+        cleanupPrintRef.current = null;
+      }
+    };
+
     const onBeforePrint = () => {
       printDialogOpened = true;
     };
-    window.addEventListener('beforeprint', onBeforePrint);
 
+    const onAfterPrint = () => {
+      printDialogOpened = true;
+      cleanup();
+      if (isMountedRef.current) {
+        setIsPrinting(false);
+      }
+    };
+
+    cleanupPrintRef.current = cleanup;
+    window.addEventListener('beforeprint', onBeforePrint);
+    window.addEventListener('afterprint', onAfterPrint);
+
+    let printThrew = false;
     try {
+      // Must be called synchronously inside the click handler to keep browser user activation
       window.print();
     } catch {
-      // Blocked in restricted iframe; fallback below handles PDF export
+      printThrew = true;
     }
 
-    window.setTimeout(() => {
-      window.removeEventListener('beforeprint', onBeforePrint);
-      if (!printDialogOpened) {
-        const filename = downloadInvoicePdf({
-          shop,
-          invoiceNumber,
-          documentType,
-          customer,
-          pricing,
-          totals,
-          dpPaidAmount: payments.totalReceived,
-          downpaymentPaid: payments.downpaymentPaid,
-          deliveryPaidAmount: payments.deliveryPaidAmount,
-          orderStatus,
-        });
-        setPrintNotice(
-          `Preview iframe blocked the browser print dialog, so ${filename} was downloaded automatically — open it to print, or press Ctrl+P / ⌘P.`
-        );
+    fallbackTimer = window.setTimeout(() => {
+      if (printThrew || !printDialogOpened) {
+        cleanup();
+        if (onBlocked) {
+          onBlocked();
+        } else if (isMountedRef.current) {
+          setIsPrinting(false);
+        }
+      } else {
+        if (isMountedRef.current) {
+          setIsPrinting(false);
+        }
+        titleRestoreTimer = window.setTimeout(() => {
+          cleanup();
+        }, 5000);
       }
-    }, 200);
+    }, 600);
+  };
+
+  const handlePrint = () => {
+    if (!hasAnyLine || isExportBusy) return;
+    setIsPrinting(true);
+    setPrintNotice(null);
+
+    triggerDirectWindowPrint(() => {
+      void (async () => {
+        try {
+          await openPdfPrintModal(
+            'Your browser blocked the direct print dialog in this view. Use the ready-to-print A4 PDF below to print or save it directly.'
+          );
+        } finally {
+          if (isMountedRef.current) {
+            setIsPrinting(false);
+          }
+        }
+      })();
+    });
+  };
+
+  const handlePrintFromPdfFrame = () => {
+    const frameWindow = pdfIframeRef.current?.contentWindow;
+    if (!frameWindow) {
+      if (pdfPreview) {
+        savePdfBlob(pdfPreview.blob, pdfPreview.filename);
+      }
+      return;
+    }
+    try {
+      frameWindow.focus();
+      frameWindow.print();
+    } catch {
+      if (pdfPreview) {
+        savePdfBlob(pdfPreview.blob, pdfPreview.filename);
+        setPrintNotice({
+          tone: 'info',
+          message: `Downloaded ${pdfPreview.filename}. Open the file to send it to your printer.`,
+        });
+      }
+    }
   };
 
   const handleMarkCompletedAndDelivered = () => {
@@ -255,22 +428,30 @@ export const InvoiceView: React.FC<InvoiceViewProps> = ({
 
           <button
             type="button"
-            onClick={handleDownloadPdf}
-            disabled={!hasAnyLine}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-[13px] font-bold text-slate-900 hover:bg-slate-50 disabled:opacity-45 cursor-pointer"
+            onClick={() => void handleDownloadPdf()}
+            disabled={!hasAnyLine || isExportBusy}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-[13px] font-bold text-slate-900 hover:bg-slate-50 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
           >
-            <Download className="h-4 w-4" />
-            <span>Download PDF</span>
+            {isDownloadingPdf ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Download className="h-4 w-4" />
+            )}
+            <span>{isDownloadingPdf ? 'Preparing PDF...' : 'Download PDF'}</span>
           </button>
 
           <button
             type="button"
             onClick={handlePrint}
-            disabled={!hasAnyLine}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-4 py-1.5 text-[13px] font-bold text-white hover:bg-blue-800 disabled:opacity-45 cursor-pointer"
+            disabled={!hasAnyLine || isExportBusy}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-4 py-1.5 text-[13px] font-bold text-white hover:bg-blue-800 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
           >
-            <Printer className="h-4 w-4" />
-            <span>Print</span>
+            {isPrinting ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Printer className="h-4 w-4" />
+            )}
+            <span>{isPrinting ? 'Opening Print...' : 'Print'}</span>
           </button>
         </div>
       </div>
@@ -443,15 +624,23 @@ export const InvoiceView: React.FC<InvoiceViewProps> = ({
 
       {printNotice && (
         <div
-          role="status"
-          className="no-print flex items-center justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2.5 text-xs font-medium text-blue-900"
+          role={printNotice.tone === 'error' ? 'alert' : 'status'}
+          className={`no-print flex items-center justify-between gap-3 rounded-xl border px-4 py-2.5 text-xs font-medium ${
+            printNotice.tone === 'error'
+              ? 'border-red-200 bg-red-50 text-red-900'
+              : 'border-blue-200 bg-blue-50 text-blue-900'
+          }`}
         >
-          <span>{printNotice}</span>
+          <span>{printNotice.message}</span>
           <button
             type="button"
             aria-label="Dismiss print notice"
             onClick={() => setPrintNotice(null)}
-            className="rounded p-1 text-blue-700 hover:bg-blue-100 cursor-pointer"
+            className={`rounded p-1 cursor-pointer ${
+              printNotice.tone === 'error'
+                ? 'text-red-700 hover:bg-red-100'
+                : 'text-blue-700 hover:bg-blue-100'
+            }`}
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -459,10 +648,10 @@ export const InvoiceView: React.FC<InvoiceViewProps> = ({
       )}
 
       {/* Printable Invoice Sheet */}
-      <article className="print-only-sheet relative overflow-hidden mx-auto max-w-[820px] rounded-xl border border-slate-300 bg-white p-5 shadow-xs sm:p-8 md:p-10 print:p-0">
-        <header className="relative z-10 space-y-3 print:space-y-2.5 print:[print-color-adjust:exact]">
+      <article className="print-only-sheet relative overflow-hidden mx-auto max-w-[820px] rounded-xl border border-slate-300 bg-white p-5 shadow-xs sm:p-8 md:p-10 print:max-w-none print:w-full print:overflow-visible print:rounded-none print:border-0 print:p-0 print:shadow-none">
+        <header className="print-avoid-break relative z-10 space-y-3 print:space-y-2.5 print:[print-color-adjust:exact]">
           {/* First Section (Topmost): Wide Official Press & Pixel Banner with Motto */}
-          <div className="w-full overflow-hidden rounded-xl border border-slate-900/15 bg-[#080d2e] shadow-xs">
+          <div className="w-full overflow-hidden rounded-xl border border-slate-900/15 bg-[#080d2e] shadow-xs print:shadow-none">
             <img
               src={shop.customBannerDataUrl || OFFICIAL_BANNER_URL}
               alt={`${shop.businessName} ${shop.subBrand} — ${shop.tagline}`}
@@ -559,7 +748,7 @@ export const InvoiceView: React.FC<InvoiceViewProps> = ({
           </div>
 
           {/* Client & Fulfillment Grid */}
-          <section className="relative z-10 grid grid-cols-1 gap-4 border-b border-slate-300 py-5 sm:grid-cols-2 print:grid-cols-2">
+          <section className="print-avoid-break relative z-10 grid grid-cols-1 gap-4 border-b border-slate-300 py-5 sm:grid-cols-2 print:grid-cols-2">
           <div className="min-w-0 rounded-lg border border-slate-300 bg-slate-50/80 p-4">
             <div className="text-xs font-extrabold tracking-wider text-slate-700 uppercase">
               Billed To
@@ -610,7 +799,7 @@ export const InvoiceView: React.FC<InvoiceViewProps> = ({
           ) : (
             <div className="overflow-x-auto print:overflow-visible">
               <table className="w-full min-w-[460px] border-collapse text-left print:min-w-0">
-                <thead>
+                <thead className="print:table-header-group">
                   <tr className="border-b-2 border-slate-800 bg-slate-100/85 text-xs font-extrabold tracking-wider text-slate-900 uppercase">
                     <th className="w-[52%] px-3 py-3">Item Description</th>
                     <th className="w-[10%] px-2 py-3 text-center">Qty</th>
@@ -687,7 +876,7 @@ export const InvoiceView: React.FC<InvoiceViewProps> = ({
         </section>
 
         {/* Payment Details & Totals */}
-        <section className="relative z-10 grid grid-cols-1 gap-6 border-t-2 border-slate-300 pt-5 sm:grid-cols-2 sm:gap-8 print:grid-cols-2">
+        <section className="print-avoid-break relative z-10 grid grid-cols-1 gap-6 border-t-2 border-slate-300 pt-5 sm:grid-cols-2 sm:gap-8 print:grid-cols-2">
           <div className="min-w-0 space-y-2.5 text-sm text-slate-800">
             <div className="text-xs font-extrabold tracking-wider text-slate-950 uppercase">
               Payment Instructions
@@ -881,7 +1070,7 @@ export const InvoiceView: React.FC<InvoiceViewProps> = ({
           </div>
         </section>
 
-        <footer className="relative z-10 mt-8 border-t border-slate-300 pt-4 text-center space-y-1 print:mt-5 print:pt-3">
+        <footer className="print-avoid-break relative z-10 mt-8 border-t border-slate-300 pt-4 text-center space-y-1 print:mt-5 print:pt-3">
           <div className="text-sm font-bold text-slate-900">
             Thank you for supporting {shop.businessName} {shop.subBrand}!
           </div>
@@ -891,6 +1080,74 @@ export const InvoiceView: React.FC<InvoiceViewProps> = ({
         </footer>
         </div>
       </article>
+
+      {/* Embedded Ready-to-Print PDF Fallback Modal */}
+      {pdfPreview && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="pdf-print-modal-title"
+          className="no-print fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-3 backdrop-blur-2xs sm:p-5"
+        >
+          <div className="flex h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl">
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 bg-slate-50 px-4 py-3 sm:px-5">
+              <div className="min-w-0 flex-1">
+                <h2 id="pdf-print-modal-title" className="text-sm font-extrabold text-slate-900 sm:text-base">
+                  Ready to Print — {pdfPreview.filename}
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-600">
+                  {pdfPreview.reason}
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close print preview"
+                onClick={closePdfPreview}
+                className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-200 hover:text-slate-900 cursor-pointer"
+              >
+                <X className="h-4.5 w-4.5" />
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 bg-white px-4 py-2.5 sm:px-5">
+              <button
+                type="button"
+                onClick={() => savePdfBlob(pdfPreview.blob, pdfPreview.filename)}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-blue-800 cursor-pointer"
+              >
+                <Download className="h-4 w-4" />
+                <span>Download PDF to Print</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handlePrintFromPdfFrame}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-bold text-slate-900 hover:bg-slate-50 cursor-pointer"
+              >
+                <Printer className="h-4 w-4" />
+                <span>Print PDF</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => triggerDirectWindowPrint()}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+              >
+                <span>Try Browser Print (Ctrl+P)</span>
+              </button>
+            </div>
+
+            <div className="flex-1 bg-slate-200 p-2 sm:p-3">
+              <iframe
+                ref={pdfIframeRef}
+                src={pdfPreview.url}
+                title={`Printable preview for ${pdfPreview.filename}`}
+                className="h-full w-full rounded-lg border border-slate-300 bg-white shadow-xs"
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -89,7 +89,8 @@ function resizeLogoDataUrl(
           outputMime === 'image/jpeg'
             ? canvas.toDataURL('image/jpeg', 0.85)
             : canvas.toDataURL('image/png');
-        resolve(outUrl.length < rawDataUrl.length ? outUrl : rawDataUrl);
+        const isCompatibleRaw = /^data:image\/(png|jpe?g)[;,]/i.test(rawDataUrl);
+        resolve(!isCompatibleRaw || outUrl.length < rawDataUrl.length ? outUrl : rawDataUrl);
       } catch {
         resolve(rawDataUrl);
       }
@@ -188,7 +189,7 @@ export const ShopSettingsView: React.FC<ShopSettingsViewProps> = ({
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    window.setTimeout(() => URL.revokeObjectURL(url), 10000);
     setBackupNotice('Exported full backup including settings, inventory, supplies, orders & active draft.');
   };
 
