@@ -13,11 +13,12 @@ import { SuppliesView } from './components/SuppliesView';
 import { TopBar } from './components/TopBar';
 import {
   createDefaultPricing,
-  createSeedOrders,
   DEFAULT_SHOP_PROFILE,
   getDefaultQuantities,
   INITIAL_PRODUCTS,
+  isPermanentlyRemovedOrder,
   normalizeShopProfile,
+  PERMANENTLY_REMOVED_ORDER_IDS,
 } from './data/defaultCatalog';
 import { createStarterSupplies, getSupplyTotalUnits } from './data/supplyPresets';
 import { MASTER_CATALOG_ENTRIES, MASTER_ENTRY_MAP, masterEntryToCatalogItem } from './data/masterPricingData';
@@ -428,16 +429,22 @@ export default function App() {
   const [orders, setOrders] = useState<SavedOrder[]>(() => {
     freeLegacyLocalStorageQuota();
     const parsed = readStorageJson<SavedOrder[]>(STORAGE_KEYS.ORDERS);
-    if (Array.isArray(parsed)) return compactSavedOrders(parsed);
+    if (Array.isArray(parsed)) {
+      const compacted = compactSavedOrders(parsed);
+      const removed = compacted.filter((o) => isPermanentlyRemovedOrder(o));
+      const kept = compacted.filter((o) => !isPermanentlyRemovedOrder(o));
+      if (removed.length > 0) {
+        for (const r of removed) {
+          clearPendingOrderSyncId(r.id);
+          queuePendingDeletedOrderId(r.id);
+        }
+        writeStorageJson(STORAGE_KEYS.ORDERS, kept, true);
+      }
+      return kept;
+    }
     missingInLocalRef.current.orders = true;
     try {
-      const alreadySeeded = localStorage.getItem(STORAGE_KEYS.SEEDED);
-      if (!alreadySeeded) {
-        const seeded = createSeedOrders();
-        seededInitialOrdersRef.current = true;
-        localStorage.setItem(STORAGE_KEYS.SEEDED, 'true');
-        return seeded;
-      }
+      localStorage.setItem(STORAGE_KEYS.SEEDED, 'true');
     } catch {
       // Fallback
     }
@@ -474,10 +481,13 @@ export default function App() {
       : 'calculator'
   );
 
-  // Pre-loaded sample quote: 10 Yasen White Mugs, 10 Kanvas Dri-Fit White, 1 Crystal Plaque TY-1 = ₱2,765.00
-  const [editingOrderId, setEditingOrderId] = useState<string | null>(() =>
-    typeof savedSession?.editingOrderId === 'string' ? savedSession.editingOrderId : null
-  );
+  const [editingOrderId, setEditingOrderId] = useState<string | null>(() => {
+    if (typeof savedSession?.editingOrderId !== 'string') return null;
+    if ((PERMANENTLY_REMOVED_ORDER_IDS as readonly string[]).includes(savedSession.editingOrderId)) {
+      return null;
+    }
+    return savedSession.editingOrderId;
+  });
   const [invoiceNumber, setInvoiceNumber] = useState<string>(() =>
     typeof savedSession?.invoiceNumber === 'string' && savedSession.invoiceNumber.trim()
       ? savedSession.invoiceNumber
@@ -635,17 +645,34 @@ export default function App() {
     return next;
   };
 
+  const shopMountedRef = useRef(false);
+  const catalogMountedRef = useRef(false);
+  const ordersMountedRef = useRef(false);
+  const suppliesMountedRef = useRef(false);
+
   useEffect(() => {
+    if (!shopMountedRef.current) {
+      shopMountedRef.current = true;
+      return;
+    }
     if (!idbRecoveryDoneRef.current && missingInLocalRef.current.shop) return;
     writeStorageJson(STORAGE_KEYS.SHOP, shop);
   }, [shop]);
 
   useEffect(() => {
+    if (!catalogMountedRef.current) {
+      catalogMountedRef.current = true;
+      return;
+    }
     if (!idbRecoveryDoneRef.current && missingInLocalRef.current.catalog) return;
     writeStorageJson(STORAGE_KEYS.CATALOG, catalog);
   }, [catalog]);
 
   useEffect(() => {
+    if (!ordersMountedRef.current) {
+      ordersMountedRef.current = true;
+      return;
+    }
     if (!idbRecoveryDoneRef.current && missingInLocalRef.current.orders) return;
     writeStorageJson(STORAGE_KEYS.ORDERS, orders);
     try {
@@ -656,6 +683,10 @@ export default function App() {
   }, [orders]);
 
   useEffect(() => {
+    if (!suppliesMountedRef.current) {
+      suppliesMountedRef.current = true;
+      return;
+    }
     if (!idbRecoveryDoneRef.current && missingInLocalRef.current.supplies) return;
     writeStorageJson(STORAGE_KEYS.SUPPLIES, supplies);
     try {
@@ -668,11 +699,10 @@ export default function App() {
   useEffect(() => {
     if (!sessionMountedRef.current) {
       sessionMountedRef.current = true;
-      if (!idbRecoveryDoneRef.current && missingInLocalRef.current.session) return;
-    } else {
-      userMutatedRef.current.session = true;
-      missingInLocalRef.current.session = false;
+      return;
     }
+    userMutatedRef.current.session = true;
+    missingInLocalRef.current.session = false;
     writeStorageJson(STORAGE_KEYS.SESSION, currentSession);
   }, [currentSession]);
 
@@ -733,7 +763,13 @@ export default function App() {
       ) {
         const idbOrders = await idbMirrorGet<SavedOrder[]>(STORAGE_KEYS.ORDERS);
         if (!cancelled && !userMutatedRef.current.orders && Array.isArray(idbOrders)) {
-          const compactedIdb = compactSavedOrders(idbOrders);
+          const compactedRaw = compactSavedOrders(idbOrders);
+          const removedIdb = compactedRaw.filter((o) => isPermanentlyRemovedOrder(o));
+          const compactedIdb = compactedRaw.filter((o) => !isPermanentlyRemovedOrder(o));
+          for (const r of removedIdb) {
+            clearPendingOrderSyncId(r.id);
+            queuePendingDeletedOrderId(r.id);
+          }
           const shouldApply =
             missingInLocalRef.current.orders ||
             (ordersLocalTs > 0 && ordersIdbTs > ordersLocalTs) ||
@@ -744,12 +780,14 @@ export default function App() {
             recoveredOrders = true;
             latestSnapshotRef.current.orders = compactedIdb;
             setOrders(compactedIdb);
-            writeStorageJson(STORAGE_KEYS.ORDERS, compactedIdb, false);
+            writeStorageJson(STORAGE_KEYS.ORDERS, compactedIdb, removedIdb.length > 0);
             try {
               localStorage.setItem(STORAGE_KEYS.SEEDED, 'true');
             } catch {
               // Ignore storage quota errors
             }
+          } else if (removedIdb.length > 0) {
+            writeStorageJson(STORAGE_KEYS.ORDERS, latestSnapshotRef.current.orders, true);
           }
         }
       }
@@ -769,7 +807,14 @@ export default function App() {
           if (idbSession.activeTab && VALID_TABS.includes(idbSession.activeTab)) {
             setActiveTab(idbSession.activeTab);
           }
-          setEditingOrderId(idbSession.editingOrderId ?? null);
+          setEditingOrderId(
+            idbSession.editingOrderId &&
+              !(PERMANENTLY_REMOVED_ORDER_IDS as readonly string[]).includes(
+                idbSession.editingOrderId
+              )
+              ? idbSession.editingOrderId
+              : null
+          );
           if (idbSession.invoiceNumber) setInvoiceNumber(idbSession.invoiceNumber);
           if (idbSession.documentType) setDocumentType(idbSession.documentType);
           if (idbSession.customer) setCustomer({ ...createBlankCustomer(), ...idbSession.customer });
@@ -925,14 +970,34 @@ export default function App() {
 
     const getDeletedIdSet = () => new Set(getPendingDeletedOrderIds());
 
+    const purgeSeedFlagKey = 'ppc_purged_seed_orders_v1';
     const flushPendingOrderDeletions = async (uid: string): Promise<void> => {
-      const pending = getPendingDeletedOrderIds();
-      for (const delId of pending) {
+      const pendingSet = new Set(getPendingDeletedOrderIds());
+      const alreadyPurgedSeeds =
+        typeof localStorage !== 'undefined' && localStorage.getItem(purgeSeedFlagKey) === '1';
+      if (!alreadyPurgedSeeds) {
+        for (const seedId of PERMANENTLY_REMOVED_ORDER_IDS) {
+          pendingSet.add(seedId);
+          clearPendingOrderSyncId(seedId);
+        }
+      }
+      let allSeedsPurged = true;
+      for (const delId of pendingSet) {
         try {
           await deleteOrderFromCloud(uid, delId);
           clearPendingDeletedOrderId(delId);
         } catch {
+          if ((PERMANENTLY_REMOVED_ORDER_IDS as readonly string[]).includes(delId)) {
+            allSeedsPurged = false;
+          }
           // Keep tombstone queued if offline or transient error
+        }
+      }
+      if (!alreadyPurgedSeeds && allSeedsPurged && typeof localStorage !== 'undefined') {
+        try {
+          localStorage.setItem(purgeSeedFlagKey, '1');
+        } catch {
+          // Ignore storage quota errors
         }
       }
     };
@@ -994,12 +1059,12 @@ export default function App() {
       const deletedSet = getDeletedIdSet();
       const merged = new Map<string, SavedOrder>();
       for (const o of localList) {
-        if (!deletedSet.has(o.id)) {
+        if (!deletedSet.has(o.id) && !isPermanentlyRemovedOrder(o)) {
           merged.set(o.id, o);
         }
       }
       for (const co of cloudList) {
-        if (deletedSet.has(co.id)) continue;
+        if (deletedSet.has(co.id) || isPermanentlyRemovedOrder(co)) continue;
         const existingLocal = merged.get(co.id);
         const cloudTs = Date.parse(co.updatedAt || '') || 0;
         const localTs = existingLocal ? Date.parse(existingLocal.updatedAt || '') || 0 : -1;
@@ -1037,7 +1102,9 @@ export default function App() {
         }
       }
 
-      const localOrders = latestSnapshotRef.current.orders;
+      const localOrders = latestSnapshotRef.current.orders.filter(
+        (o) => !isPermanentlyRemovedOrder(o)
+      );
       const pendingOrderIds = new Set(getPendingOrderSyncIds());
       const cloudById = new Map(snapshot.orders.map((o) => [o.id, o]));
       for (let idx = 0; idx < localOrders.length; idx += 1) {
@@ -1689,7 +1756,9 @@ export default function App() {
       }
       await pushShopProfileToCloud(authUser.uid, latestSnapshotRef.current.shop);
       setPendingShopSync(false);
-      const allOrders = latestSnapshotRef.current.orders;
+      const allOrders = latestSnapshotRef.current.orders.filter(
+        (o) => !isPermanentlyRemovedOrder(o)
+      );
       await Promise.all(
         allOrders.map(async (o) => {
           await pushOrderToCloud(authUser.uid, o);
@@ -2946,7 +3015,8 @@ export default function App() {
         item &&
         typeof item.id === 'string' &&
         typeof item.invoiceNumber === 'string' &&
-        item.totals
+        item.totals &&
+        !isPermanentlyRemovedOrder(item)
     );
     if (valid.length === 0) {
       showToast('No valid orders found in imported file.');
@@ -3050,7 +3120,8 @@ export default function App() {
           item &&
           typeof item.id === 'string' &&
           typeof item.invoiceNumber === 'string' &&
-          item.totals
+          item.totals &&
+          !isPermanentlyRemovedOrder(item)
       );
       commitOrders(validOrders);
       for (const o of validOrders) {
@@ -3071,7 +3142,12 @@ export default function App() {
     if (payload.session) {
       const s = payload.session;
       if (s.activeTab && VALID_TABS.includes(s.activeTab)) setActiveTab(s.activeTab);
-      setEditingOrderId(s.editingOrderId ?? null);
+      setEditingOrderId(
+        s.editingOrderId &&
+          !(PERMANENTLY_REMOVED_ORDER_IDS as readonly string[]).includes(s.editingOrderId)
+          ? s.editingOrderId
+          : null
+      );
       if (s.invoiceNumber) setInvoiceNumber(s.invoiceNumber);
       if (s.documentType) setDocumentType(s.documentType);
       if (s.customer) setCustomer({ ...createBlankCustomer(), ...s.customer });

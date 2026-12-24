@@ -16,6 +16,7 @@ import {
 } from 'firebase/firestore';
 import {
   INITIAL_PRODUCTS,
+  isPermanentlyRemovedOrder,
   normalizeShopProfile,
   PRODUCT_CATEGORIES,
 } from '../data/defaultCatalog';
@@ -223,6 +224,7 @@ export async function pushOrderToCloud(
   order: SavedOrder
 ): Promise<void> {
   if (!hasActiveVerifiedSession(rawUid)) return;
+  if (isPermanentlyRemovedOrder(order)) return;
   const uid = sanitizeFirestoreId(rawUid);
   const target = getWorkspaceTarget(uid);
   const orderId = sanitizeFirestoreId(order.id, `ord-${Date.now()}`);
@@ -890,12 +892,15 @@ export async function fetchCloudWorkspaceSnapshot(rawUid: string): Promise<{
     );
     const snap = await getDocs(q);
     for (const d of snap.docs) {
-      orders.push(
-        hydrateSavedOrderFromFirestore(
-          d.data(),
-          `${target.rootCol}/${target.rootId}/orders/${d.id}`
-        )
+      const hydrated = hydrateSavedOrderFromFirestore(
+        d.data(),
+        `${target.rootCol}/${target.rootId}/orders/${d.id}`
       );
+      if (isPermanentlyRemovedOrder(hydrated)) {
+        void deleteOrderFromCloud(rawUid, hydrated.id).catch(() => {});
+        continue;
+      }
+      orders.push(hydrated);
     }
   } catch (error) {
     if (!hasActiveVerifiedSession(rawUid)) {
@@ -996,6 +1001,10 @@ export async function fetchCloudWorkspaceSnapshot(rawUid: string): Promise<{
       if (legacyOrdersSnap) {
         for (const d of legacyOrdersSnap.docs) {
           const hydrated = hydrateSavedOrderFromFirestore(d.data(), `users/${uid}/orders/${d.id}`);
+          if (isPermanentlyRemovedOrder(hydrated)) {
+            await deleteDoc(doc(db, 'users', uid, 'orders', d.id)).catch(() => {});
+            continue;
+          }
           if (!existingOrderIds.has(hydrated.id)) {
             orders.push(hydrated);
             await pushOrderToCloud(rawUid, hydrated).catch(() => {});
@@ -1085,12 +1094,18 @@ export function subscribeCloudOrders(
   return onSnapshot(
     liveQuery,
     (snapshot) => {
-      const cloudOrders = snapshot.docs.map((d) =>
-        hydrateSavedOrderFromFirestore(
+      const cloudOrders: SavedOrder[] = [];
+      for (const d of snapshot.docs) {
+        const hydrated = hydrateSavedOrderFromFirestore(
           d.data(),
           `${target.rootCol}/${target.rootId}/orders/${d.id}`
-        )
-      );
+        );
+        if (isPermanentlyRemovedOrder(hydrated)) {
+          void deleteOrderFromCloud(rawUid, hydrated.id).catch(() => {});
+          continue;
+        }
+        cloudOrders.push(hydrated);
+      }
       onOrders(cloudOrders);
     },
     (error) => {

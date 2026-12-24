@@ -1,5 +1,4 @@
 import { CatalogItem, PricingSettings, ProductCategory, SavedOrder, ShopProfile } from '../types/printshop';
-import { calculateQuoteTotals } from '../utils/formatters';
 import { MASTER_CATALOG_ENTRIES, MASTER_ENTRY_MAP, masterEntryToCatalogItem } from './masterPricingData';
 
 export const OFFICIAL_LOGO_URL = '/assets/aistudio/1794104651076_b22ccdbe.jpg';
@@ -129,71 +128,29 @@ export function createDefaultPricing(): PricingSettings {
   };
 }
 
+export const PERMANENTLY_REMOVED_ORDER_IDS = [
+  'ord-seed-sample',
+  'ord-seed-bpo',
+] as const;
+
+export const PERMANENTLY_REMOVED_ORDER_NAMES = [
+  'sugbo events & corporate',
+  'it park bpo team building',
+] as const;
+
+export function isPermanentlyRemovedOrder(order: {
+  id?: string | null;
+  customer?: { name?: string | null } | null;
+  customerName?: string | null;
+}): boolean {
+  const id = (order.id || '').trim().toLowerCase();
+  if ((PERMANENTLY_REMOVED_ORDER_IDS as readonly string[]).includes(id)) {
+    return true;
+  }
+  const name = (order.customer?.name || order.customerName || '').trim().toLowerCase();
+  return (PERMANENTLY_REMOVED_ORDER_NAMES as readonly string[]).includes(name);
+}
+
 export function createSeedOrders(): SavedOrder[] {
-  const samplePricing = createDefaultPricing();
-  const sampleQty = getDefaultQuantities();
-  const sampleTotals = calculateQuoteTotals(INITIAL_PRODUCTS, sampleQty, samplePricing);
-
-  const bpoQty: Record<string, number> = {
-    'hoodie-all': 15,
-    'mug-magic': 15,
-  };
-  const bpoPricing: PricingSettings = {
-    ...createDefaultPricing(),
-    layoutFee: 350,
-    rushEnabled: true,
-    rushPercent: 25,
-  };
-  const bpoTotals = calculateQuoteTotals(INITIAL_PRODUCTS, bpoQty, bpoPricing);
-
-  return [
-    {
-      id: 'ord-seed-sample',
-      invoiceNumber: 'PP-20261127-101',
-      documentType: 'Quotation',
-      customer: {
-        name: 'Sugbo Events & Corporate',
-        contact: '0917 842 1190 · Messenger',
-        orderDate: '2026-11-27',
-        dueDate: '2026-11-30',
-        deliveryMethod: 'Pickup (Cebu Studio)',
-        notes: '10 Yasen White Mugs, 10 Kanvas Dri-Fit White, 1 Crystal Plaque TY-1.',
-      },
-      quantities: sampleQty,
-      stockDeducted: { ...sampleQty },
-      catalogSnapshot: INITIAL_PRODUCTS.filter((p) => (sampleQty[p.id] || 0) > 0),
-      pricing: samplePricing,
-      totals: sampleTotals,
-      dpPaidAmount: sampleTotals.requiredDownpayment,
-      downpaymentPaid: sampleTotals.requiredDownpayment,
-      deliveryPaidAmount: 0,
-      status: '50% DP Paid — In Production',
-      createdAt: '2026-11-27T01:10:00.000Z',
-      updatedAt: '2026-11-27T01:10:00.000Z',
-    },
-    {
-      id: 'ord-seed-bpo',
-      invoiceNumber: 'PP-20261126-204',
-      documentType: 'Sales Invoice',
-      customer: {
-        name: 'IT Park BPO Team Building',
-        contact: '0928 310 4421',
-        orderDate: '2026-11-26',
-        dueDate: '2026-11-28',
-        deliveryMethod: 'Lalamove / Maxim',
-        notes: 'Rush hoodie & magic mug bundle for team awarding.',
-      },
-      quantities: bpoQty,
-      stockDeducted: { ...bpoQty },
-      catalogSnapshot: INITIAL_PRODUCTS.filter((p) => (bpoQty[p.id] || 0) > 0),
-      pricing: bpoPricing,
-      totals: bpoTotals,
-      dpPaidAmount: bpoTotals.grandTotal,
-      downpaymentPaid: bpoTotals.requiredDownpayment,
-      deliveryPaidAmount: Number((bpoTotals.grandTotal - bpoTotals.requiredDownpayment).toFixed(2)),
-      status: 'Fully Paid — Completed',
-      createdAt: '2026-11-26T08:15:00.000Z',
-      updatedAt: '2026-11-26T17:45:00.000Z',
-    },
-  ];
+  return [];
 }
