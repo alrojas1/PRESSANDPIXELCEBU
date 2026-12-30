@@ -1,35 +1,143 @@
 <!doctype html>
 <html lang="en">
-  <head>
-<!-- htmlaunch:enhanced:v2 -->
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2264%22%20height%3D%2264%22%20viewBox%3D%220%200%2064%2064%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22hsl(225%2C72%25%2C58%25)%22%2F%3E%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22hsl(255%2C72%25%2C44%25)%22%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2214%22%20fill%3D%22url(%23g)%22%2F%3E%3Ctext%20x%3D%2232%22%20y%3D%2246%22%20text-anchor%3D%22middle%22%20font-family%3D%22ui-sans-serif%2Csystem-ui%2C-apple-system%2CSegoe%20UI%2Csans-serif%22%20font-size%3D%2238%22%20font-weight%3D%22800%22%20fill%3D%22%23ffffff%22%3EP%3C%2Ftext%3E%3C%2Fsvg%3E">
-<link rel="canonical" href="https://alrojas1.github.io/PRESSANDPIXELCEBU/">
-<meta property="og:image" content="https://s.wordpress.com/mshots/v1/https%3A%2F%2Falrojas1.github.io%2FPRESSANDPIXELCEBU%2F?w=1200&h=630">
-<meta property="og:image:alt" content="Press &amp; Pixel Cebu — Quote Calculator, Invoice &amp; Order Tracker">
-<meta property="og:image:width" content="1200">
-<meta property="og:image:height" content="630">
+<head>
+  <!-- htmlaunch:enhanced:v2 -->
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2264%22%20height%3D%2264%22%20viewBox%3D%220%200%2064%2064%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22hsl(225%2C72%25%2C58%25)%22%2F%3E%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22hsl(255%2C72%25%2C44%25)%22%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2214%22%20fill%3D%22url(%23g)%22%2F%3E%3Ctext%20x%3D%2232%22%20y%3D%2246%22%20text-anchor%3D%22middle%22%20font-family%3D%22ui-sans-serif%2Csystem-ui%2C-apple-system%2CSegoe%20UI%2Csans-serif%22%20font-size%3D%2238%22%20font-weight%3D%22800%22%20fill%3D%22%23ffffff%22%3EP%3C%2Ftext%3E%3C%2Fsvg%3E">
+  <link rel="canonical" href="https://github.io">
+  <meta property="og:image" content="https://wordpress.com">
+  <meta property="og:image:alt" content="Press &amp; Pixel Cebu — Quote Calculator, Invoice &amp; Order Tracker">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Press Pixel" />
+  <title>Press & Pixel Cebu — Quote Calculator, Invoice & Order Tracker</title>
+  <meta name="description" content="Print shop quote calculator, tiered pricing engine, printable PDF invoice generator, and order tracker for Press & Pixel Cebu." />
+  <meta property="og:title" content="Press & Pixel Cebu — Quote Calculator, Invoice & Order Tracker" />
+  <meta property="og:description" content="Print shop quote calculator, tiered pricing engine, printable PDF invoice generator, and order tracker for Press & Pixel Cebu." />
+  <meta property="og:type" content="website" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="preconnect" href="https://googleapis.com" />
+  <link rel="preconnect" href="https://gstatic.com" crossorigin />
+  <link href="https://googleapis.com" rel="stylesheet" />
+  <script src="https://tailwindcss.com"></script>
+  <script src="https://jsdelivr.net"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"DM Sans"', 'sans-serif'],
+            display: ['"Plus Jakarta Sans"', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'monospace'],
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    @media print {
+      body { background: #fff !important; color: #000 !important; }
+      .no-print { display: none !important; }
+      .print-container {
+        box-shadow: none !important;
+        border: none !important;
+        padding: 0 !important;
+        margin: 0 !important;
+        width: 100% !important;
+        max-width: 100% !important;
+      }
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 font-sans antialiased selection:bg-indigo-600 selection:text-white">
 
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#0f172a" />
-    <meta name="mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-    <meta name="apple-mobile-web-app-title" content="Press Pixel" />
-    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-    <title>Press & Pixel Cebu — Quote Calculator, Invoice & Order Tracker</title>
-    <meta name="description" content="Print shop quote calculator, tiered pricing engine, printable PDF invoice generator, and order tracker for Press & Pixel Cebu." />
-    <meta property="og:title" content="Press & Pixel Cebu — Quote Calculator, Invoice & Order Tracker" />
-    <meta property="og:description" content="Print shop quote calculator, tiered pricing engine, printable PDF invoice generator, and order tracker for Press & Pixel Cebu." />
-    <meta property="og:type" content="website" />
-    <meta name="twitter:card" content="summary_large_image" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  </head>
-  <body>
-    <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
-  </body>
-</html>
+  <!-- Top Navigation Bar -->
+  <header class="no-print sticky top-0 z-30 bg-slate-900 text-white border-b border-slate-800 shadow-sm">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 sm:h-16 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-lg bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center font-display font-extrabold text-lg shadow">
+          P
+        </div>
+        <div>
+          <h1 id="headerShopName" class="font-display font-bold text-base sm:text-lg leading-tight tracking-tight">Press &amp; Pixel Cebu</h1>
+          <div class="flex items-center gap-2 text-[11px] text-slate-400 font-mono">
+            <span>Quote • Invoice • Tracker</span>
+            <span id="cloudSyncBadge" class="px-1.5 py-0.2 rounded bg-slate-800 text-slate-400 text-[10px]">Local Mode</span>
+          </div>
+        </div>
+      </div>
 
+      <div class="flex flex-wrap items-center gap-2">
+        <nav class="flex flex-wrap items-center gap-1 sm:gap-1.5 bg-slate-800/80 p-1 rounded-xl">
+          <button onclick="switchTab('calculator')" id="tab-calculator" class="nav-btn px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition bg-indigo-600 text-white shadow-sm">
+            Calculator
+          </button>
+          <button onclick="switchTab('invoice')" id="tab-invoice" class="nav-btn px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition text-slate-300 hover:text-white">
+            Invoice
+          </button>
+          <button onclick="switchTab('tracker')" id="tab-tracker" class="admin-only hidden nav-btn px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition text-slate-300 hover:text-white flex items-center gap-1.5">
+            Orders
+            <span id="order-badge" class="bg-slate-700 text-slate-200 text-[10px] font-mono px-1.5 py-0.5 rounded-full">0</span>
+          </button>
+          <button onclick="switchTab('settings')" id="tab-settings" class="admin-only hidden nav-btn px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition text-slate-300 hover:text-white">
+            Price List &amp; Cloud
+          </button>
+        </nav>
+
+        <!-- Auth Controls -->
+        <div id="authSignedOutBox">
+          <button onclick="openSignInModal()" class="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white shadow-sm transition flex items-center gap-1.5">
+            <span>Admin Sign In</span>
+          </button>
+        </div>
+        <div id="authSignedInBox" class="hidden flex items-center gap-2 bg-slate-800/90 border border-slate-700 px-3 py-1.5 rounded-xl">
+          <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+          <span id="signedInEmailLabel" class="text-[11px] font-mono text-slate-200 max-w-[160px] truncate">pressandpixelcebu@gmail.com</span>
+          <button onclick="signOutAdmin()" class="text-[11px] text-rose-400 hover:text-rose-300 font-semibold ml-1">Sign Out</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Sign-In Modal (Supabase Auth + Google Sign-In) -->
+  <div id="signInModal" class="no-print hidden fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 max-h-[92vh] overflow-y-auto">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3 mb-4">
+        <div>
+          <h3 class="font-display font-bold text-lg text-slate-900">Admin Cloud Sign In</h3>
+          <p class="text-xs text-slate-500">Restricted to <span class="font-mono font-semibold text-indigo-600">pressandpixelcebu@gmail.com</span></p>
+        </div>
+        <button onclick="closeSignInModal()" class="text-slate-400 hover:text-slate-600 text-xl leading-none">&times;</button>
+      </div>
+
+      <!-- Supabase Connection Box -->
+      <div class="mb-4 p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="text-[11px] font-bold uppercase tracking-wider text-slate-600">Supabase Project Connection</span>
+          <span id="sbConfigStatus" class="text-[10px] font-mono font-semibold text-amber-600">URL Needed</span>
+        </div>
+        <input type="url" id="modalSbUrl" placeholder="https://supabase.co" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-mono bg-white focus:border-indigo-500 focus:outline-none">
+        <input type="text" id="modalSbKey" placeholder="sb_publishable_..." class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-mono bg-white focus:border-indigo-500 focus:outline-none">
+        <button type="button" onclick="saveSupabaseConfigFromModal()" class="w-full py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold transition">
+          Save Supabase Credentials
+        </button>
+      </div>
+
+      <!-- Google Sign-In Button -->
+      <button type="button" onclick="signInWithGoogle()" class="w-full py-2.5 px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 font-semibold text-sm shadow-xs transition flex items-center justify-center gap-2.5">
+        <svg class="w-4 h-4" viewBox="0 0 24 24">
+          <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"/>
+          <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"/>
+          <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"/>
+          <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"/>
+        </svg>
+        <span>Sign in with Google</span>
+      </button>
+
+      <div class="relative my-4">
+        <div class="absolute inset-0 flex items-center"><div class="w-full border-t border-slate-200"></div></div>
