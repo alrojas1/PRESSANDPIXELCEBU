@@ -40,6 +40,8 @@ interface ShopSettingsViewProps {
   authUser: User | null;
   hasWorkspaceToken: boolean;
   authLoading: boolean;
+  authError?: string | null;
+  onDismissAuthError?: () => void;
   driveFiles: DriveFileSummary[];
   studioDriveFolder: DriveFileSummary | null;
   driveBusy: boolean;
@@ -50,7 +52,7 @@ interface ShopSettingsViewProps {
   onUpdateShop: (next: ShopProfile) => void;
   onResetCatalogDefaults: () => void;
   onRestoreFullBackup: (payload: WorkspaceBackupPayload) => void;
-  onGoogleSignIn: (forceConsent?: boolean) => void;
+  onGoogleSignIn: (requestWorkspace?: boolean, loginHint?: string) => void;
   onConnectStudioDrive: () => void;
   onShareStudioDriveFolder: () => void;
   onLogout: () => void;
@@ -115,6 +117,8 @@ export const ShopSettingsView: React.FC<ShopSettingsViewProps> = ({
   authUser,
   hasWorkspaceToken,
   authLoading,
+  authError,
+  onDismissAuthError,
   driveFiles,
   studioDriveFolder,
   driveBusy,
@@ -496,6 +500,21 @@ export const ShopSettingsView: React.FC<ShopSettingsViewProps> = ({
             Sign in with Google to save your studio data to the cloud, store backups in Google Drive, export orders to Google Sheets, or schedule due dates on Google Calendar.
           </p>
 
+          {authError && (
+            <div className="mt-3 flex items-start justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+              <span>{authError}</span>
+              {onDismissAuthError && (
+                <button
+                  type="button"
+                  onClick={onDismissAuthError}
+                  className="shrink-0 font-semibold text-amber-800 hover:underline cursor-pointer"
+                >
+                  Dismiss
+                </button>
+              )}
+            </div>
+          )}
+
           {!authUser ? (
             <div className="mt-4 flex flex-wrap items-center gap-2">
               <GoogleSignInButton
@@ -503,6 +522,14 @@ export const ShopSettingsView: React.FC<ShopSettingsViewProps> = ({
                 disabled={authLoading}
                 label={authLoading ? 'Signing in...' : 'Sign in with Google'}
               />
+              <button
+                type="button"
+                onClick={() => onGoogleSignIn(false, STUDIO_DRIVE_EMAIL)}
+                disabled={authLoading}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
+              >
+                <span>Sign in as {STUDIO_DRIVE_EMAIL}</span>
+              </button>
               <button
                 type="button"
                 onClick={onConnectStudioDrive}
@@ -536,21 +563,45 @@ export const ShopSettingsView: React.FC<ShopSettingsViewProps> = ({
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-200 bg-blue-50/60 px-3 py-2.5">
                   <div className="min-w-0 text-xs text-slate-700">
                     <div className="font-semibold text-slate-900">
-                      Studio Google Drive: {STUDIO_DRIVE_EMAIL}
+                      Studio Account: {STUDIO_DRIVE_EMAIL}
                     </div>
                     <div className="text-[11px] text-slate-600">
-                      Connect this account to save backups and Sheets into the &ldquo;{STUDIO_DRIVE_FOLDER_NAME}&rdquo; folder on {STUDIO_DRIVE_EMAIL}&apos;s Drive.
+                      Sign in directly or connect Google Drive to save backups and Sheets into the &ldquo;{STUDIO_DRIVE_FOLDER_NAME}&rdquo; folder.
+                    </div>
+                    <div className="mt-1 text-[11px] text-slate-600">
+                      If Google blocks Drive access, add <span className="font-mono font-medium">{STUDIO_DRIVE_EMAIL}</span> under{' '}
+                      <a
+                        href="https://console.cloud.google.com/auth/audience?project=gen-lang-client-0530693603"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-semibold text-blue-700 hover:underline"
+                      >
+                        Google Cloud Test users
+                      </a>{' '}
+                      first.
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={onConnectStudioDrive}
-                    disabled={authLoading || driveBusy}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-800 disabled:opacity-50 whitespace-nowrap cursor-pointer"
-                  >
-                    <FolderOpen className="h-3.5 w-3.5" />
-                    <span>Connect {STUDIO_DRIVE_EMAIL} Drive</span>
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {authUser.email?.toLowerCase() !== STUDIO_DRIVE_EMAIL && (
+                      <button
+                        type="button"
+                        onClick={() => onGoogleSignIn(false, STUDIO_DRIVE_EMAIL)}
+                        disabled={authLoading}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap cursor-pointer"
+                      >
+                        <span>Switch to {STUDIO_DRIVE_EMAIL}</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={onConnectStudioDrive}
+                      disabled={authLoading || driveBusy}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-800 disabled:opacity-50 whitespace-nowrap cursor-pointer"
+                    >
+                      <FolderOpen className="h-3.5 w-3.5" />
+                      <span>Connect {STUDIO_DRIVE_EMAIL} Drive</span>
+                    </button>
+                  </div>
                 </div>
               )}
 

@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   FileSpreadsheet,
@@ -8,18 +8,24 @@ import {
   Search,
   Trash2,
   Unlock,
+  Upload,
   X,
 } from 'lucide-react';
 import { MASTER_COST_ASSUMPTIONS, MASTER_SECTIONS } from '../data/masterPricingData';
 import { CatalogItem, MasterSectionId, ProductCategory } from '../types/printshop';
 import { formatPHP, getLocalDateISO } from '../utils/formatters';
 import { usePersistedSectionState } from '../utils/storage';
+import { MasterImportModal } from './MasterImportModal';
 import { NumericCostInput } from './NumericCostInput';
 
 interface MasterPricingViewProps {
   catalog: CatalogItem[];
   activeQuoteQuantities: Record<string, number>;
   onAddMasterItem: (item: CatalogItem) => void;
+  onImportMasterItems: (
+    itemsToSave: CatalogItem[],
+    summary: { updatedCount: number; addedCount: number; fileName: string }
+  ) => void;
   onUpdateCatalogItem: (itemId: string, patch: Partial<CatalogItem>) => void;
   onDeleteCatalogItem: (itemId: string) => void;
   onAddToQuote: (itemId: string) => void;
@@ -133,12 +139,14 @@ export const MasterPricingView: React.FC<MasterPricingViewProps> = ({
   catalog,
   activeQuoteQuantities,
   onAddMasterItem,
+  onImportMasterItems,
   onUpdateCatalogItem,
   onDeleteCatalogItem,
   onAddToQuote,
   onSyncAllMasterRates,
 }) => {
   const [draft, setDraft] = usePersistedSectionState<MasterDraft>('master', DEFAULT_MASTER_DRAFT);
+  const [showImportModal, setShowImportModal] = useState(false);
   const { searchQuery, sectionFilter, showMargins, editUnlocked } = draft;
   const showAddForm = Boolean(draft.showAddForm);
 
@@ -360,6 +368,15 @@ export const MasterPricingView: React.FC<MasterPricingViewProps> = ({
             >
               <RefreshCw className="h-3.5 w-3.5" />
               <span>Sync v13 Master Rates</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowImportModal(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 whitespace-nowrap cursor-pointer"
+            >
+              <Upload className="h-3.5 w-3.5" />
+              <span>Upload Price File</span>
             </button>
 
             <button
@@ -974,6 +991,12 @@ export const MasterPricingView: React.FC<MasterPricingViewProps> = ({
           </div>
         )}
       </section>
+      <MasterImportModal
+        open={showImportModal}
+        catalog={catalog}
+        onClose={() => setShowImportModal(false)}
+        onConfirmImport={onImportMasterItems}
+      />
     </div>
   );
 };

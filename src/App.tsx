@@ -540,6 +540,7 @@ export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [workspaceToken, setWorkspaceToken] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
   const [driveFiles, setDriveFiles] = useState<DriveFileSummary[]>([]);
   const [studioDriveFolder, setStudioDriveFolder] = useState<DriveFileSummary | null>(null);
   const [driveBusy, setDriveBusy] = useState(false);
@@ -1705,14 +1706,18 @@ export default function App() {
 
   const handleGoogleSignIn = async (requestWorkspace = false, loginHint?: string) => {
     if (!navigator.onLine) {
-      showToast('You are currently offline. Connect to the internet to sign in with Google.');
+      const msg = 'You are currently offline. Connect to the internet to sign in with Google.';
+      setAuthError(msg);
+      showToast(msg);
       return;
     }
+    setAuthError(null);
     setAuthLoading(true);
     try {
       const { user, accessToken } = await googleSignIn(requestWorkspace, loginHint);
       setAuthUser(user);
       setWorkspaceToken(accessToken);
+      setAuthError(null);
       const label = user.email || user.displayName || 'Google user';
       if (accessToken) {
         showToast(
@@ -1730,7 +1735,9 @@ export default function App() {
         showToast(`Signed in as ${label}.`);
       }
     } catch (err) {
-      showToast(formatGoogleAuthError(err, requestWorkspace));
+      const msg = formatGoogleAuthError(err, requestWorkspace);
+      setAuthError(msg);
+      showToast(msg);
     } finally {
       setAuthLoading(false);
     }
@@ -1738,14 +1745,18 @@ export default function App() {
 
   const handleConnectStudioDrive = async () => {
     if (!navigator.onLine) {
-      showToast('You are currently offline. Connect to the internet to link Google Drive.');
+      const msg = 'You are currently offline. Connect to the internet to link Google Drive.';
+      setAuthError(msg);
+      showToast(msg);
       return;
     }
+    setAuthError(null);
     setAuthLoading(true);
     try {
       const { user, accessToken } = await googleSignIn(true, STUDIO_DRIVE_EMAIL);
       setAuthUser(user);
       setWorkspaceToken(accessToken);
+      setAuthError(null);
       if (accessToken) {
         setDriveBusy(true);
         try {
@@ -1758,17 +1769,20 @@ export default function App() {
             `Connected ${user.email || STUDIO_DRIVE_EMAIL} Google Drive (${folder.name}).`
           );
         } catch (driveErr) {
-          showToast(
+          const msg =
             driveErr instanceof Error
               ? driveErr.message
-              : `Signed in as ${user.email || STUDIO_DRIVE_EMAIL}, but Drive folder setup failed.`
-          );
+              : `Signed in as ${user.email || STUDIO_DRIVE_EMAIL}, but Drive folder setup failed.`;
+          setAuthError(msg);
+          showToast(msg);
         } finally {
           setDriveBusy(false);
         }
       }
     } catch (err) {
-      showToast(formatGoogleAuthError(err, true));
+      const msg = formatGoogleAuthError(err, true);
+      setAuthError(msg);
+      showToast(msg);
     } finally {
       setAuthLoading(false);
     }
@@ -1830,6 +1844,7 @@ export default function App() {
     await logout();
     clearDocMetaCache();
     setAuthUser(null);
+    setAuthError(null);
     setWorkspaceToken(null);
     setDriveFiles([]);
     setStudioDriveFolder(null);
@@ -3234,6 +3249,55 @@ export default function App() {
     showToast('Synced all 46 items to Master Costing & Pricing v13 rates (stock kept intact).');
   };
 
+  const handleImportMasterItems = (
+    itemsToSave: CatalogItem[],
+    summary: { updatedCount: number; addedCount: number; fileName: string }
+  ) => {
+    if (itemsToSave.length === 0) return;
+
+    const incomingMap = new Map(itemsToSave.map((item) => [item.id, item]));
+    for (const item of itemsToSave) {
+      clearRemovedCatalogId(item.id);
+      clearPendingDeletedCatalogId(item.id);
+      // Queue immediately so offline imports are preserved across reloads and sync once online
+      queuePendingCatalogSyncId(item.id);
+    }
+
+    commitCatalog((prev) => {
+      const seen = new Set<string>();
+      const updated = prev.map((existing) => {
+        const replacement = incomingMap.get(existing.id);
+        if (replacement) {
+          seen.add(existing.id);
+          return replacement;
+        }
+        return existing;
+      });
+      const added = itemsToSave.filter((item) => !seen.has(item.id));
+      return [...added, ...updated];
+    });
+
+    const user = authUserRef.current;
+    const isOnlineSignedIn = Boolean(user && user.emailVerified && navigator.onLine);
+    if (isOnlineSignedIn && user) {
+      void Promise.allSettled(
+        itemsToSave.map(async (item) => {
+          await pushCatalogItemToCloud(user.uid, item);
+          clearPendingCatalogSyncId(item.id);
+        })
+      );
+    }
+
+    const parts: string[] = [];
+    if (summary.updatedCount > 0) parts.push(`${summary.updatedCount} updated`);
+    if (summary.addedCount > 0) parts.push(`${summary.addedCount} added`);
+    showToast(
+      `Imported ${itemsToSave.length} item(s) (${parts.join(', ')}) from ${summary.fileName}. ${
+        isOnlineSignedIn ? 'Auto-saved locally & syncing to cloud.' : 'Auto-saved offline (will sync when online).'
+      }`
+    );
+  };
+
   const handleAddFromMasterToQuote = (itemId: string) => {
     const target = catalog.find((i) => i.id === itemId);
     const nextQty = (quantities[itemId] || 0) + 1;
@@ -3566,6 +3630,7 @@ export default function App() {
             catalog={catalog}
             activeQuoteQuantities={quantities}
             onAddMasterItem={handleAddMasterItem}
+            onImportMasterItems={handleImportMasterItems}
             onUpdateCatalogItem={handleUpdateCatalogItem}
             onDeleteCatalogItem={handleDeleteCustomItem}
             onAddToQuote={handleAddFromMasterToQuote}
@@ -3583,6 +3648,8 @@ export default function App() {
             authUser={authUser}
             hasWorkspaceToken={Boolean(workspaceToken)}
             authLoading={authLoading}
+            authError={authError}
+            onDismissAuthError={() => setAuthError(null)}
             driveFiles={driveFiles}
             studioDriveFolder={studioDriveFolder}
             driveBusy={driveBusy}
