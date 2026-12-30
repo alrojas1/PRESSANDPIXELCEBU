@@ -146,7 +146,7 @@ export function inferItemPlacement(name: string): InferredPlacement {
   const lower = name.toLowerCase();
 
   const isLikelySupply =
-    /\b(printer ink|sublimation ink|pigment ink|ink bottle|cyan|magenta|yellow|transfer paper|sublimation paper|butcher paper|blowout paper|teflon|thermal tape|heat[- ]?resistant tape|heat tape|kapton|mug box|gift box|packaging|bubble wrap|ream|carton of|nozzle cleaner|cleaning solution)\b/i.test(
+    /\b(printer ink|sublimation ink|pigment ink|ink bottle|ink cartridge|(?:cyan|magenta|yellow|black)\s+ink|cmyk\s+ink|ink\s+(?:refill|set|cyan|magenta|yellow|black)|transfer paper|sublimation paper|butcher paper|blowout paper|teflon|thermal tape|heat[- ]?resistant tape|heat tape|kapton|mug box|gift box|packaging|bubble wrap|ream|carton of|nozzle cleaner|cleaning solution)\b/i.test(
       lower
     );
 

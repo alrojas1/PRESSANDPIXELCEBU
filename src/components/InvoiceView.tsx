@@ -38,6 +38,7 @@ import {
 const ORDER_STATUSES: OrderStatus[] = [
   'Quoted (Pending DP)',
   '50% DP Paid — In Production',
+  'Fully Paid — In Production',
   'Ready for Pickup / Delivery',
   'Fully Paid — Completed',
   'Cancelled',
@@ -134,8 +135,10 @@ export const InvoiceView: React.FC<InvoiceViewProps> = ({
     deliveryPaidAmount,
     status: orderStatus,
   });
+  const isPaidInProduction = orderStatus === 'Fully Paid — In Production';
   const isCompletedOrDelivered =
-    orderStatus === 'Fully Paid — Completed' || payments.isFullyPaid;
+    orderStatus === 'Fully Paid — Completed' ||
+    (payments.isFullyPaid && !isPaidInProduction && orderStatus !== 'Ready for Pickup / Delivery');
   const hasAnyLine =
     totals.lines.length > 0 ||
     totals.layoutFee > 0 ||
@@ -156,12 +159,22 @@ export const InvoiceView: React.FC<InvoiceViewProps> = ({
   });
 
   const generatePdfWithTimeout = async (): Promise<{ blob: Blob; filename: string }> => {
-    return Promise.race([
-      generateInvoicePdfBlob(buildPdfParams()),
-      new Promise<never>((_, reject) =>
-        window.setTimeout(() => reject(new Error('PDF generation timed out.')), 7000)
-      ),
-    ]);
+    let timeoutId: number | undefined;
+    try {
+      return await Promise.race([
+        generateInvoicePdfBlob(buildPdfParams()),
+        new Promise<never>((_, reject) => {
+          timeoutId = window.setTimeout(
+            () => reject(new Error('PDF generation timed out.')),
+            15000
+          );
+        }),
+      ]);
+    } finally {
+      if (timeoutId !== undefined) {
+        window.clearTimeout(timeoutId);
+      }
+    }
   };
 
   const openPdfPrintModal = async (reason: string) => {
@@ -320,6 +333,14 @@ export const InvoiceView: React.FC<InvoiceViewProps> = ({
     if (!frameWindow) {
       if (pdfPreview) {
         savePdfBlob(pdfPreview.blob, pdfPreview.filename);
+        setPdfPreview((prev) =>
+          prev
+            ? {
+                ...prev,
+                reason: `Downloaded ${prev.filename}. Open it on your device to print.`,
+              }
+            : null
+        );
       }
       return;
     }
@@ -329,10 +350,14 @@ export const InvoiceView: React.FC<InvoiceViewProps> = ({
     } catch {
       if (pdfPreview) {
         savePdfBlob(pdfPreview.blob, pdfPreview.filename);
-        setPrintNotice({
-          tone: 'info',
-          message: `Downloaded ${pdfPreview.filename}. Open the file to send it to your printer.`,
-        });
+        setPdfPreview((prev) =>
+          prev
+            ? {
+                ...prev,
+                reason: `Browser blocked direct PDF printing — downloaded ${prev.filename} instead. Open it to print.`,
+              }
+            : null
+        );
       }
     }
   };
@@ -543,24 +568,44 @@ export const InvoiceView: React.FC<InvoiceViewProps> = ({
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-12 lg:items-end">
           <label className="flex flex-col gap-1 lg:col-span-3">
-            <div className="flex items-center justify-between text-[13px] font-bold text-slate-800">
-              <span>Downpayment Paid (₱)</span>
-              <button
-                type="button"
-                onClick={() =>
-                  onUpdateInvoicePayments({
-                    downpaymentPaid: Number(totals.requiredDownpayment.toFixed(2)),
-                    orderStatus:
-                      orderStatus === 'Quoted (Pending DP)'
-                        ? '50% DP Paid — In Production'
-                        : orderStatus,
-                  })
-                }
-                disabled={!hasAnyLine}
-                className="text-xs font-bold text-violet-800 hover:underline disabled:opacity-40 cursor-pointer"
-              >
-                Use {pricing.downpaymentPercent}% DP ({formatPHP(totals.requiredDownpayment)})
-              </button>
+            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[13px] font-bold text-slate-800">
+              <span>Downpayment / Advance Paid (₱)</span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateInvoicePayments({
+                      downpaymentPaid: Number(totals.requiredDownpayment.toFixed(2)),
+                      deliveryPaidAmount: 0,
+                      orderStatus:
+                        orderStatus === 'Quoted (Pending DP)' ||
+                        orderStatus === 'Fully Paid — In Production'
+                          ? '50% DP Paid — In Production'
+                          : orderStatus,
+                    })
+                  }
+                  disabled={!hasAnyLine}
+                  className="text-[11px] font-bold text-violet-800 hover:underline disabled:opacity-40 cursor-pointer"
+                >
+                  Use {pricing.downpaymentPercent}% DP
+                </button>
+                <span className="text-slate-300">|</span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateInvoicePayments({
+                      downpaymentPaid: Number(totals.grandTotal.toFixed(2)),
+                      deliveryPaidAmount: 0,
+                      orderStatus: 'Fully Paid — In Production',
+                      documentType: 'Sales Invoice',
+                    })
+                  }
+                  disabled={!hasAnyLine}
+                  className="text-[11px] font-bold text-teal-700 hover:underline disabled:opacity-40 cursor-pointer"
+                >
+                  Paid Full — In Prod
+                </button>
+              </div>
             </div>
             <input
               type="number"
@@ -748,7 +793,11 @@ export const InvoiceView: React.FC<InvoiceViewProps> = ({
                   <span className="font-medium text-slate-300">Status</span>
                   <span
                     className={`text-right font-bold ${
-                      isCompletedOrDelivered ? 'text-emerald-300' : 'text-amber-200'
+                      isCompletedOrDelivered
+                        ? 'text-emerald-300'
+                        : isPaidInProduction
+                        ? 'text-teal-300'
+                        : 'text-amber-200'
                     }`}
                   >
                     {isCompletedOrDelivered ? 'Completed & Paid in Full' : orderStatus}
@@ -801,6 +850,8 @@ export const InvoiceView: React.FC<InvoiceViewProps> = ({
                 className={
                   isCompletedOrDelivered
                     ? 'font-extrabold text-emerald-800'
+                    : isPaidInProduction
+                    ? 'font-extrabold text-teal-800'
                     : 'font-bold text-slate-900'
                 }
               >
@@ -947,7 +998,11 @@ export const InvoiceView: React.FC<InvoiceViewProps> = ({
             )}
 
             <div className="flex items-center justify-between text-sm font-bold text-slate-800">
-              <span>Downpayment Paid by Client</span>
+              <span>
+                {isPaidInProduction || (payments.downpaymentPaid >= totals.grandTotal && totals.grandTotal > 0)
+                  ? 'Full Payment Paid (Advance)'
+                  : 'Downpayment Paid by Client'}
+              </span>
               <span className="font-mono font-bold text-slate-950 tabular-nums">
                 {formatPHP(payments.downpaymentPaid)}
               </span>
@@ -967,6 +1022,8 @@ export const InvoiceView: React.FC<InvoiceViewProps> = ({
                 <span>
                   {isCompletedOrDelivered
                     ? 'Total Amount Received (Completed & Delivered)'
+                    : isPaidInProduction
+                    ? 'Total Amount Received (Paid in Full — In Production)'
                     : 'Total Amount Received'}
                 </span>
                 <span className="font-mono font-extrabold tabular-nums">

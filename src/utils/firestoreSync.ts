@@ -85,6 +85,7 @@ function getWorkspaceTarget(uid: string): {
 const ALLOWED_STATUSES: OrderStatus[] = [
   'Quoted (Pending DP)',
   '50% DP Paid — In Production',
+  'Fully Paid — In Production',
   'Ready for Pickup / Delivery',
   'Fully Paid — Completed',
   'Cancelled',

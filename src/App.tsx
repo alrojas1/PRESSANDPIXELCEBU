@@ -2450,7 +2450,12 @@ export default function App() {
       const totalReceived = Number((downpaymentPaid + deliveryPaidAmount).toFixed(2));
       let nextStatus = orderStatus;
       if (totalReceived >= syncedTotals.grandTotal && syncedTotals.grandTotal > 0) {
-        nextStatus = 'Fully Paid — Completed';
+        if (
+          nextStatus !== 'Fully Paid — In Production' &&
+          nextStatus !== 'Ready for Pickup / Delivery'
+        ) {
+          nextStatus = 'Fully Paid — Completed';
+        }
       } else if (
         downpaymentPaid >= syncedTotals.requiredDownpayment &&
         downpaymentPaid > 0 &&
@@ -2489,7 +2494,10 @@ export default function App() {
       const totalReceived = Number((downpaymentPaid + deliveryPaidAmount).toFixed(2));
       const initialStatus: OrderStatus =
         totalReceived >= syncedTotals.grandTotal && syncedTotals.grandTotal > 0
-          ? 'Fully Paid — Completed'
+          ? orderStatus === 'Fully Paid — In Production' ||
+            orderStatus === 'Ready for Pickup / Delivery'
+            ? orderStatus
+            : 'Fully Paid — Completed'
           : downpaymentPaid >= syncedTotals.requiredDownpayment && downpaymentPaid > 0
           ? '50% DP Paid — In Production'
           : orderStatus;
@@ -2548,7 +2556,10 @@ export default function App() {
     const totalReceived = Number((downpaymentPaid + deliveryPaidAmount).toFixed(2));
     const initialStatus: OrderStatus =
       totalReceived >= syncedTotals.grandTotal && syncedTotals.grandTotal > 0
-        ? 'Fully Paid — Completed'
+        ? orderStatus === 'Fully Paid — In Production' ||
+          orderStatus === 'Ready for Pickup / Delivery'
+          ? orderStatus
+          : 'Fully Paid — Completed'
         : downpaymentPaid >= syncedTotals.requiredDownpayment && downpaymentPaid > 0
         ? '50% DP Paid — In Production'
         : orderStatus;
@@ -2661,6 +2672,13 @@ export default function App() {
       let nextDelivery = resolved.deliveryPaidAmount;
       if (status === 'Fully Paid — Completed' && target.totals.grandTotal > 0 && !resolved.isFullyPaid) {
         nextDelivery = Math.max(0, Number((target.totals.grandTotal - nextDp).toFixed(2)));
+      } else if (
+        status === 'Fully Paid — In Production' &&
+        target.totals.grandTotal > 0 &&
+        !resolved.isFullyPaid
+      ) {
+        nextDp = Number(target.totals.grandTotal.toFixed(2));
+        nextDelivery = 0;
       }
       const nextTotal = Number((nextDp + nextDelivery).toFixed(2));
 
@@ -2737,8 +2755,16 @@ export default function App() {
         if (o.id !== orderId) return o;
         let nextStatus: OrderStatus = o.status;
         if (paidAmount >= o.totals.grandTotal && o.totals.grandTotal > 0) {
-          nextStatus = 'Fully Paid — Completed';
-        } else if (o.status === 'Fully Paid — Completed') {
+          if (
+            o.status !== 'Fully Paid — In Production' &&
+            o.status !== 'Ready for Pickup / Delivery'
+          ) {
+            nextStatus = 'Fully Paid — Completed';
+          }
+        } else if (
+          o.status === 'Fully Paid — Completed' ||
+          o.status === 'Fully Paid — In Production'
+        ) {
           nextStatus =
             paidAmount >= o.totals.requiredDownpayment && paidAmount > 0
               ? '50% DP Paid — In Production'
@@ -2827,8 +2853,21 @@ export default function App() {
     ) {
       deliv = Math.max(0, Number((orderTotals.grandTotal - dp).toFixed(2)));
       totalReceived = Number((dp + deliv).toFixed(2));
+    } else if (
+      resolvedStatus === 'Fully Paid — In Production' &&
+      orderTotals.grandTotal > 0 &&
+      totalReceived < orderTotals.grandTotal
+    ) {
+      dp = Number(orderTotals.grandTotal.toFixed(2));
+      deliv = 0;
+      totalReceived = dp;
     } else if (totalReceived >= orderTotals.grandTotal && orderTotals.grandTotal > 0) {
-      resolvedStatus = 'Fully Paid — Completed';
+      if (
+        resolvedStatus !== 'Fully Paid — In Production' &&
+        resolvedStatus !== 'Ready for Pickup / Delivery'
+      ) {
+        resolvedStatus = 'Fully Paid — Completed';
+      }
     } else if (
       dp >= orderTotals.requiredDownpayment &&
       dp > 0 &&
@@ -2885,10 +2924,24 @@ export default function App() {
     ) {
       nextDelivery = Math.max(0, Number((target.totals.grandTotal - nextDp).toFixed(2)));
       nextTotal = Number((nextDp + nextDelivery).toFixed(2));
-    } else if (nextTotal >= target.totals.grandTotal && target.totals.grandTotal > 0) {
-      nextStatus = 'Fully Paid — Completed';
     } else if (
-      nextStatus === 'Fully Paid — Completed' &&
+      target.status !== 'Fully Paid — In Production' &&
+      patch.status === 'Fully Paid — In Production' &&
+      target.totals.grandTotal > 0 &&
+      nextTotal < target.totals.grandTotal
+    ) {
+      nextDp = Number(target.totals.grandTotal.toFixed(2));
+      nextDelivery = 0;
+      nextTotal = nextDp;
+    } else if (nextTotal >= target.totals.grandTotal && target.totals.grandTotal > 0) {
+      if (
+        nextStatus !== 'Fully Paid — In Production' &&
+        nextStatus !== 'Ready for Pickup / Delivery'
+      ) {
+        nextStatus = 'Fully Paid — Completed';
+      }
+    } else if (
+      (nextStatus === 'Fully Paid — Completed' || nextStatus === 'Fully Paid — In Production') &&
       nextTotal < target.totals.grandTotal &&
       target.totals.grandTotal > 0
     ) {
@@ -2959,8 +3012,16 @@ export default function App() {
     let nextStatus = patch.orderStatus ?? orderStatus;
     if (patch.orderStatus === undefined) {
       if (nextTotal >= totals.grandTotal && totals.grandTotal > 0) {
-        nextStatus = 'Fully Paid — Completed';
-      } else if (orderStatus === 'Fully Paid — Completed' && totals.grandTotal > 0) {
+        if (
+          orderStatus !== 'Fully Paid — In Production' &&
+          orderStatus !== 'Ready for Pickup / Delivery'
+        ) {
+          nextStatus = 'Fully Paid — Completed';
+        }
+      } else if (
+        (orderStatus === 'Fully Paid — Completed' || orderStatus === 'Fully Paid — In Production') &&
+        totals.grandTotal > 0
+      ) {
         nextStatus =
           nextDp >= totals.requiredDownpayment && nextDp > 0
             ? '50% DP Paid — In Production'
@@ -2972,6 +3033,39 @@ export default function App() {
       ) {
         nextStatus = '50% DP Paid — In Production';
       }
+    } else if (
+      orderStatus !== 'Fully Paid — In Production' &&
+      patch.orderStatus === 'Fully Paid — In Production' &&
+      patch.downpaymentPaid === undefined &&
+      nextTotal < totals.grandTotal &&
+      totals.grandTotal > 0
+    ) {
+      const settledAdvance = Number(totals.grandTotal.toFixed(2));
+      setDownpaymentPaid(settledAdvance);
+      setDeliveryPaidAmount(0);
+      setOrderStatus(nextStatus);
+      if (patch.documentType) setDocumentType(patch.documentType);
+
+      if (editingOrderId) {
+        const updatedList = commitOrders((prev) =>
+          prev.map((o) =>
+            o.id === editingOrderId
+              ? {
+                  ...o,
+                  status: nextStatus,
+                  documentType: patch.documentType ?? o.documentType,
+                  dpPaidAmount: settledAdvance,
+                  downpaymentPaid: settledAdvance,
+                  deliveryPaidAmount: 0,
+                  updatedAt: new Date().toISOString(),
+                }
+              : o
+          )
+        );
+        const linked = updatedList.find((o) => o.id === editingOrderId);
+        if (linked) scheduleOrderCloudSync(linked);
+      }
+      return;
     } else if (
       orderStatus !== 'Fully Paid — Completed' &&
       patch.orderStatus === 'Fully Paid — Completed' &&

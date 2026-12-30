@@ -415,8 +415,10 @@ export async function generateInvoicePdfBlob(
     deliveryPaidAmount,
     status: orderStatus,
   });
+  const isPaidInProduction = orderStatus === 'Fully Paid — In Production';
   const isCompletedOrDelivered =
-    orderStatus === 'Fully Paid — Completed' || payments.isFullyPaid;
+    orderStatus === 'Fully Paid — Completed' ||
+    (payments.isFullyPaid && !isPaidInProduction && orderStatus !== 'Ready for Pickup / Delivery');
 
   const doc = new jsPDF({
     orientation: 'portrait',
@@ -644,6 +646,8 @@ export async function generateInvoicePdfBlob(
     doc.setFont('helvetica', 'bold');
     if (isCompletedOrDelivered) {
       doc.setTextColor(134, 239, 172);
+    } else if (isPaidInProduction) {
+      doc.setTextColor(94, 234, 212);
     } else {
       doc.setTextColor(253, 230, 138);
     }
@@ -754,6 +758,8 @@ export async function generateInvoicePdfBlob(
     `Status: ${
       isCompletedOrDelivered
         ? 'Completed & Delivered - Paid in Full'
+        : isPaidInProduction
+        ? 'Fully Paid - In Production'
         : orderStatus || 'Quoted (Pending DP)'
     }`
   );
@@ -818,6 +824,8 @@ export async function generateInvoicePdfBlob(
   doc.setFontSize(8);
   if (isCompletedOrDelivered) {
     doc.setTextColor(4, 120, 87);
+  } else if (isPaidInProduction) {
+    doc.setTextColor(15, 118, 110);
   } else {
     doc.setTextColor(71, 85, 105);
   }
@@ -1011,7 +1019,7 @@ export async function generateInvoicePdfBlob(
   }
 
   y += 4;
-  ensureSpace(62, false);
+  ensureSpace(84, false);
 
   // Payment Instructions & Totals Footer Block
   const leftWidth = contentWidth * 0.46;
@@ -1120,7 +1128,9 @@ export async function generateInvoicePdfBlob(
   }
 
   drawTotalsRow(
-    'Downpayment Paid by Client',
+    isPaidInProduction || (payments.downpaymentPaid >= totals.grandTotal && totals.grandTotal > 0)
+      ? 'Full Payment Paid (Advance)'
+      : 'Downpayment Paid by Client',
     formatPdfPHP(payments.downpaymentPaid),
     8.5,
     [51, 65, 85],
@@ -1143,7 +1153,11 @@ export async function generateInvoicePdfBlob(
 
   if (payments.totalReceived > 0 || isCompletedOrDelivered) {
     drawTotalsRow(
-      isCompletedOrDelivered ? 'TOTAL RECEIVED (COMPLETED)' : 'Total Amount Received',
+      isCompletedOrDelivered
+        ? 'TOTAL RECEIVED (COMPLETED)'
+        : isPaidInProduction
+        ? 'TOTAL RECEIVED (PAID IN FULL)'
+        : 'Total Amount Received',
       formatPdfPHP(payments.totalReceived),
       9,
       [4, 120, 87],
@@ -1155,7 +1169,7 @@ export async function generateInvoicePdfBlob(
 
   drawTotalsRow(
     payments.isFullyPaid
-      ? 'Remaining Balance Due'
+      ? 'Remaining Balance Due (Paid in Full)'
       : payments.totalReceived > 0
       ? 'Remaining Balance Due'
       : 'Balance Upon Completion / Delivery',

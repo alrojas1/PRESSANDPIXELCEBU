@@ -80,6 +80,7 @@ interface OrderTrackerViewProps {
 const ORDER_STATUSES: OrderStatus[] = [
   'Quoted (Pending DP)',
   '50% DP Paid — In Production',
+  'Fully Paid — In Production',
   'Ready for Pickup / Delivery',
   'Fully Paid — Completed',
   'Cancelled',
@@ -96,6 +97,8 @@ function statusStyle(status: OrderStatus): string {
   switch (status) {
     case 'Fully Paid — Completed':
       return 'text-emerald-700 bg-emerald-50 border-emerald-200';
+    case 'Fully Paid — In Production':
+      return 'text-teal-700 bg-teal-50 border-teal-200';
     case 'Ready for Pickup / Delivery':
       return 'text-blue-700 bg-blue-50 border-blue-200';
     case '50% DP Paid — In Production':
@@ -1029,7 +1032,46 @@ export const OrderTrackerView: React.FC<OrderTrackerViewProps> = ({
               </label>
 
               <label className="flex flex-col gap-1">
-                <span className="text-xs font-semibold text-slate-600">Downpayment Paid (₱)</span>
+                <div className="flex flex-wrap items-center justify-between gap-1 text-xs font-semibold text-slate-600">
+                  <span>DP / Advance Paid (₱)</span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const total =
+                          Math.max(1, Math.round(Number(quickAdd.qty) || 1)) *
+                            Math.max(0, Number(quickAdd.unitPrice) || 0) +
+                          Math.max(0, Number(quickAdd.layoutFee) || 0);
+                        updateQuickAdd({
+                          downpaymentPaid: (total * 0.5).toFixed(2),
+                          deliveryPaidAmount: '0',
+                          status: '50% DP Paid — In Production',
+                        });
+                      }}
+                      className="text-[10px] font-bold text-violet-700 hover:underline cursor-pointer"
+                    >
+                      50% DP
+                    </button>
+                    <span className="text-slate-300">|</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const total =
+                          Math.max(1, Math.round(Number(quickAdd.qty) || 1)) *
+                            Math.max(0, Number(quickAdd.unitPrice) || 0) +
+                          Math.max(0, Number(quickAdd.layoutFee) || 0);
+                        updateQuickAdd({
+                          downpaymentPaid: total.toFixed(2),
+                          deliveryPaidAmount: '0',
+                          status: 'Fully Paid — In Production',
+                        });
+                      }}
+                      className="text-[10px] font-bold text-teal-700 hover:underline cursor-pointer"
+                    >
+                      Full · In Prod
+                    </button>
+                  </div>
+                </div>
                 <input
                   type="number"
                   min={0}
@@ -1233,7 +1275,24 @@ export const OrderTrackerView: React.FC<OrderTrackerViewProps> = ({
               </label>
 
               <label className="flex flex-col gap-1">
-                <span className="text-xs font-semibold text-slate-600">Downpayment Paid (₱)</span>
+                <div className="flex flex-wrap items-center justify-between gap-1 text-xs font-semibold text-slate-600">
+                  <span>DP / Advance Paid (₱)</span>
+                  {activeEditTarget && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateEditOrder({
+                          downpaymentPaid: activeEditTarget.totals.grandTotal.toFixed(2),
+                          deliveryPaidAmount: '0',
+                          status: 'Fully Paid — In Production',
+                        })
+                      }
+                      className="text-[10px] font-bold text-teal-700 hover:underline cursor-pointer"
+                    >
+                      Full · In Prod
+                    </button>
+                  )}
+                </div>
                 <input
                   type="number"
                   min={0}
@@ -1520,15 +1579,27 @@ export const OrderTrackerView: React.FC<OrderTrackerViewProps> = ({
                                 Edit
                               </button>
                               {!isSettled && (
-                                <button
-                                  type="button"
-                                  title="Mark full balance paid"
-                                  onClick={() => onUpdatePayment(order.id, order.totals.grandTotal)}
-                                  className="inline-flex items-center gap-0.5 font-semibold text-emerald-700 hover:underline cursor-pointer"
-                                >
-                                  <CheckCircle2 className="h-3 w-3" />
-                                  <span>Settle</span>
-                                </button>
+                                <>
+                                  <button
+                                    type="button"
+                                    title="Customer paid full amount upfront — keep In Production"
+                                    onClick={() =>
+                                      onUpdateStatus(order.id, 'Fully Paid — In Production')
+                                    }
+                                    className="font-semibold text-teal-700 hover:underline cursor-pointer"
+                                  >
+                                    Full · Prod
+                                  </button>
+                                  <button
+                                    type="button"
+                                    title="Mark full balance paid & completed"
+                                    onClick={() => onUpdatePayment(order.id, order.totals.grandTotal)}
+                                    className="inline-flex items-center gap-0.5 font-semibold text-emerald-700 hover:underline cursor-pointer"
+                                  >
+                                    <CheckCircle2 className="h-3 w-3" />
+                                    <span>Settle</span>
+                                  </button>
+                                </>
                               )}
                             </div>
                           </div>

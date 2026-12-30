@@ -275,15 +275,22 @@ export function getEffectiveUnitPrice(
 export function getItemFloorStatus(
   item: CatalogItem,
   unitPrice: number,
-  _customerType: 'direct' | 'reseller' = 'direct'
+  customerType: 'direct' | 'reseller' = 'direct'
 ): {
   minFloor: number | null;
   msrp: number | null;
   isBelowFloor: boolean;
 } {
-  const minFloor = typeof item.directMinFloor === 'number' ? item.directMinFloor : null;
+  const minFloor =
+    customerType === 'reseller'
+      ? Number.isFinite(item.cost) && item.cost > 0
+        ? Number(item.cost.toFixed(2))
+        : null
+      : typeof item.directMinFloor === 'number'
+      ? item.directMinFloor
+      : null;
   const msrp = typeof item.mandatoryMsrp === 'number' ? item.mandatoryMsrp : null;
-  const isBelowFloor = minFloor !== null && unitPrice < minFloor;
+  const isBelowFloor = minFloor !== null && unitPrice + 0.001 < minFloor;
   return { minFloor, msrp, isBelowFloor };
 }
 
@@ -342,10 +349,10 @@ export function calculateQuoteTotals(
   }
 
   const totalUnits = lines.reduce((sum, l) => sum + l.qty, 0);
-  const itemsSubtotal = lines.reduce((sum, l) => sum + l.lineSubtotal, 0);
-  const totalCost = lines.reduce((sum, l) => sum + l.lineCost, 0);
+  const itemsSubtotal = Number(lines.reduce((sum, l) => sum + l.lineSubtotal, 0).toFixed(2));
+  const totalCost = Number(lines.reduce((sum, l) => sum + l.lineCost, 0).toFixed(2));
 
-  const subtotalBeforeRush = itemsSubtotal + layoutFee;
+  const subtotalBeforeRush = Number((itemsSubtotal + layoutFee).toFixed(2));
   const rushFeeAmount = pricing.rushEnabled
     ? Math.round((subtotalBeforeRush * (Math.max(0, pricing.rushPercent) / 100)) / 5) * 5
     : 0;
@@ -360,11 +367,11 @@ export function calculateQuoteTotals(
     });
   }
 
-  const grandTotal = subtotalBeforeRush + rushFeeAmount;
+  const grandTotal = Number((subtotalBeforeRush + rushFeeAmount).toFixed(2));
   const dpPct = Math.max(0, Math.min(100, pricing.downpaymentPercent));
-  const requiredDownpayment = grandTotal * (dpPct / 100);
-  const balanceDue = Math.max(0, grandTotal - requiredDownpayment);
-  const netProfit = grandTotal - totalCost;
+  const requiredDownpayment = Number((grandTotal * (dpPct / 100)).toFixed(2));
+  const balanceDue = Math.max(0, Number((grandTotal - requiredDownpayment).toFixed(2)));
+  const netProfit = Number((grandTotal - totalCost).toFixed(2));
   const profitMarginPercent = grandTotal > 0 ? (netProfit / grandTotal) * 100 : 0;
 
   return {
@@ -373,7 +380,7 @@ export function calculateQuoteTotals(
     itemCount: lines.length,
     totalUnits,
     itemsSubtotal,
-    layoutFee,
+    layoutFee: Number(layoutFee.toFixed(2)),
     subtotalBeforeRush,
     rushFeeAmount,
     grandTotal,
@@ -464,7 +471,8 @@ export function exportOrdersToCSV(orders: SavedOrder[]): void {
     'Total Quantity (pcs)',
     'Production Cost (PHP)',
     'Total Order Amount (PHP)',
-    '50% Downpayment (PHP)',
+    'Required DP (PHP)',
+    'Total Paid (PHP)',
     'Remaining Balance (PHP)',
     'Net Profit (PHP)',
     'Order Status',
@@ -495,6 +503,7 @@ export function exportOrdersToCSV(orders: SavedOrder[]): void {
         o.totals.totalCost.toFixed(2),
         o.totals.grandTotal.toFixed(2),
         o.totals.requiredDownpayment.toFixed(2),
+        payments.totalReceived.toFixed(2),
         payments.remainingBalance.toFixed(2),
         o.totals.netProfit.toFixed(2),
         o.status,
