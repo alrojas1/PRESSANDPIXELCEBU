@@ -9,6 +9,8 @@ export interface DriveFileSummary {
   mimeType: string;
   modifiedTime?: string;
   webViewLink?: string;
+  owners?: { emailAddress?: string }[];
+  parents?: string[];
 }
 
 export interface SheetTabInfo {
@@ -59,6 +61,8 @@ const DRIVE_UPLOAD_API = 'https://www.googleapis.com/upload/drive/v3';
 const SHEETS_API = 'https://sheets.googleapis.com/v4';
 const CALENDAR_API = 'https://www.googleapis.com/calendar/v3';
 export const DRIVE_BACKUP_FILENAME = 'press-pixel-cebu-backup.json';
+export const STUDIO_DRIVE_EMAIL = 'pressandpixelcebu@gmail.com';
+export const STUDIO_DRIVE_FOLDER_NAME = 'Press & Pixel Cebu Studio';
 
 function ensureOnline(actionLabel: string): void {
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
@@ -87,9 +91,11 @@ export async function listDriveBackupAndSheetFiles(
   const q = encodeURIComponent(
     "trashed = false and (name contains 'press-pixel' or name contains 'Press & Pixel' or mimeType = 'application/vnd.google-apps.spreadsheet' or mimeType = 'application/json')"
   );
-  const fields = encodeURIComponent('files(id,name,mimeType,modifiedTime,webViewLink)');
+  const fields = encodeURIComponent(
+    'files(id,name,mimeType,modifiedTime,webViewLink,owners(emailAddress),parents)'
+  );
   const res = await fetch(
-    `${DRIVE_API}/files?q=${q}&orderBy=modifiedTime desc&pageSize=20&fields=${fields}`,
+    `${DRIVE_API}/files?q=${q}&orderBy=modifiedTime desc&pageSize=25&supportsAllDrives=true&includeItemsFromAllDrives=true&fields=${fields}`,
     {
       headers: { Authorization: `Bearer ${accessToken}` },
     }
@@ -98,7 +104,142 @@ export async function listDriveBackupAndSheetFiles(
     throw new Error(await parseGoogleError(res, 'Failed to list Google Drive files'));
   }
   const data = (await res.json()) as { files?: DriveFileSummary[] };
-  return data.files ?? [];
+  return (data.files ?? []).filter((f) => f.mimeType !== 'application/vnd.google-apps.folder');
+}
+
+export async function findExistingStudioDriveFolder(
+  accessToken: string,
+  folderName = STUDIO_DRIVE_FOLDER_NAME
+): Promise<DriveFileSummary | null> {
+  ensureOnline('find studio Google Drive folder');
+  const escaped = folderName.replace(/'/g, "\\'");
+  const q = encodeURIComponent(
+    `trashed = false and mimeType = 'application/vnd.google-apps.folder' and name = '${escaped}'`
+  );
+  const fields = encodeURIComponent(
+    'files(id,name,mimeType,modifiedTime,webViewLink,owners(emailAddress),parents)'
+  );
+  const res = await fetch(
+    `${DRIVE_API}/files?q=${q}&orderBy=modifiedTime desc&pageSize=10&supportsAllDrives=true&includeItemsFromAllDrives=true&fields=${fields}`,
+    {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    }
+  );
+  if (!res.ok) {
+    throw new Error(await parseGoogleError(res, 'Failed to search Google Drive folders'));
+  }
+  const data = (await res.json()) as { files?: DriveFileSummary[] };
+  const files = data.files ?? [];
+  if (files.length === 0) return null;
+  // Prefer the folder owned by pressandpixelcebu@gmail.com when multiple exist
+  const ownedByStudio = files.find((f) =>
+    f.owners?.some((o) => o.emailAddress?.toLowerCase() === STUDIO_DRIVE_EMAIL)
+  );
+  return ownedByStudio || files[0];
+}
+
+export async function findOrCreateStudioDriveFolder(
+  accessToken: string,
+  folderName = STUDIO_DRIVE_FOLDER_NAME
+): Promise<DriveFileSummary> {
+  const existing = await findExistingStudioDriveFolder(accessToken, folderName);
+  if (existing) return existing;
+
+  const res = await fetch(
+    `${DRIVE_API}/files?supportsAllDrives=true&fields=id,name,mimeType,modifiedTime,webViewLink,owners(emailAddress),parents`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        name: folderName,
+        mimeType: 'application/vnd.google-apps.folder',
+        description: `Shared Press & Pixel Cebu studio folder (${STUDIO_DRIVE_EMAIL}).`,
+      }),
+    }
+  );
+  if (!res.ok) {
+    throw new Error(await parseGoogleError(res, 'Failed to create studio Google Drive folder'));
+  }
+  return (await res.json()) as DriveFileSummary;
+}
+
+export async function moveFileToDriveFolder(
+  accessToken: string,
+  fileId: string,
+  folderId: string
+): Promise<void> {
+  const metaRes = await fetch(
+    `${DRIVE_API}/files/${encodeURIComponent(fileId)}?supportsAllDrives=true&fields=parents`,
+    {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    }
+  );
+  if (!metaRes.ok) {
+    throw new Error(await parseGoogleError(metaRes, 'Failed to inspect file folder metadata'));
+  }
+  const meta = (await metaRes.json()) as { parents?: string[] };
+  const currentParents = meta.parents ?? [];
+  if (currentParents.includes(folderId)) return;
+
+  const params = new URLSearchParams({
+    supportsAllDrives: 'true',
+    addParents: folderId,
+  });
+  if (currentParents.length > 0) {
+    params.set('removeParents', currentParents.join(','));
+  }
+  const moveRes = await fetch(
+    `${DRIVE_API}/files/${encodeURIComponent(fileId)}?${params.toString()}`,
+    {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${accessToken}` },
+    }
+  );
+  if (!moveRes.ok) {
+    throw new Error(await parseGoogleError(moveRes, 'Failed to move file into studio Drive folder'));
+  }
+}
+
+export async function shareDriveFolderWithTeam(
+  accessToken: string,
+  folderId: string,
+  emails: string[]
+): Promise<{ shared: string[]; failed: string[] }> {
+  ensureOnline('share Google Drive folder');
+  const shared: string[] = [];
+  const failed: string[] = [];
+  for (const rawEmail of emails) {
+    const email = rawEmail.trim().toLowerCase();
+    if (!email) continue;
+    try {
+      const res = await fetch(
+        `${DRIVE_API}/files/${encodeURIComponent(folderId)}/permissions?sendNotificationEmail=true&supportsAllDrives=true`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            type: 'user',
+            role: 'writer',
+            emailAddress: email,
+          }),
+        }
+      );
+      if (res.ok) {
+        shared.push(email);
+      } else {
+        failed.push(email);
+      }
+    } catch {
+      failed.push(email);
+    }
+  }
+  return { shared, failed };
 }
 
 function buildMultipartBody(
@@ -123,13 +264,17 @@ function buildMultipartBody(
 export async function createDriveBackup(
   accessToken: string,
   payload: WorkspaceBackupPayload,
-  filename = DRIVE_BACKUP_FILENAME
+  filename = DRIVE_BACKUP_FILENAME,
+  parentFolderId?: string
 ): Promise<DriveFileSummary> {
-  const metadata = {
+  const metadata: Record<string, unknown> = {
     name: filename,
     mimeType: 'application/json',
     description: 'Press & Pixel Cebu full workspace backup (orders, inventory, settings).',
   };
+  if (parentFolderId) {
+    metadata.parents = [parentFolderId];
+  }
   const { body, boundary } = buildMultipartBody(
     metadata,
     'application/json; charset=UTF-8',
@@ -137,7 +282,7 @@ export async function createDriveBackup(
   );
 
   const res = await fetch(
-    `${DRIVE_UPLOAD_API}/files?uploadType=multipart&fields=id,name,mimeType,modifiedTime,webViewLink`,
+    `${DRIVE_UPLOAD_API}/files?uploadType=multipart&supportsAllDrives=true&fields=id,name,mimeType,modifiedTime,webViewLink,owners(emailAddress),parents`,
     {
       method: 'POST',
       headers: {

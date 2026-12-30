@@ -78,14 +78,18 @@ function createFirestoreDb(): Firestore {
 export const db: Firestore = createFirestoreDb();
 export const auth = getAuth(app);
 
-const provider = new GoogleAuthProvider();
+const basicProvider = new GoogleAuthProvider();
+basicProvider.setCustomParameters({ prompt: 'select_account' });
+
+const workspaceProvider = new GoogleAuthProvider();
 for (const scope of WORKSPACE_SCOPES) {
-  provider.addScope(scope);
+  workspaceProvider.addScope(scope);
 }
 
 // Keep Workspace OAuth access tokens strictly in memory (never localStorage/sessionStorage).
 let isSigningIn = false;
 let cachedAccessToken: string | null = null;
+let cachedTokenUid: string | null = null;
 const tokenListeners = new Set<(token: string | null) => void>();
 
 function notifyTokenListeners(token: string | null) {
@@ -214,17 +218,62 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
+export function formatGoogleAuthError(
+  error: unknown,
+  requestWorkspaceScopes = false
+): string {
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code)
+      : '';
+  const rawMessage = error instanceof Error ? error.message : String(error ?? '');
+  const lower = rawMessage.toLowerCase();
+
+  if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+    return 'Google sign-in window was closed before completing.';
+  }
+  if (code === 'auth/popup-blocked') {
+    return 'Pop-up blocked by your browser. Please allow pop-ups for this site and try again.';
+  }
+  if (code === 'auth/unauthorized-domain') {
+    return 'This app domain is not yet listed under Firebase Authentication Authorized Domains.';
+  }
+  if (code === 'auth/network-request-failed') {
+    return 'Network error during Google sign-in. Check your connection and try again.';
+  }
+  if (code === 'auth/account-exists-with-different-credential') {
+    return 'An account already exists with this email using a different sign-in method.';
+  }
+  if (
+    lower.includes('access_denied') ||
+    lower.includes('has not completed the google verification') ||
+    lower.includes('restricted') ||
+    lower.includes('test user')
+  ) {
+    return requestWorkspaceScopes
+      ? 'Google blocked Drive/Sheets/Calendar access for this account. Add this email as a Test user under Google Cloud Console → OAuth consent screen, or use standard Sign in for studio cloud sync.'
+      : 'Google blocked sign-in for this account. Make sure this email is added under Google Cloud Console → OAuth consent screen → Test users.';
+  }
+  return rawMessage || 'Google sign-in was cancelled or failed.';
+}
+
 export const initAuth = (
   onUserChange?: (user: User | null, accessToken: string | null) => void
 ) => {
   return onAuthStateChanged(auth, (user: User | null) => {
     if (user) {
-      if (!isSigningIn && !cachedAccessToken) {
+      if (cachedTokenUid && cachedTokenUid !== user.uid) {
         cachedAccessToken = null;
+        cachedTokenUid = null;
+        notifyTokenListeners(null);
+      } else if (!isSigningIn && !cachedAccessToken) {
+        cachedAccessToken = null;
+        cachedTokenUid = null;
       }
       onUserChange?.(user, cachedAccessToken);
     } else {
       cachedAccessToken = null;
+      cachedTokenUid = null;
       notifyTokenListeners(null);
       onUserChange?.(null, null);
     }
@@ -232,22 +281,40 @@ export const initAuth = (
 };
 
 export const googleSignIn = async (
-  forceConsent = false
-): Promise<{ user: User; accessToken: string }> => {
+  requestWorkspaceScopes = false,
+  loginHint?: string
+): Promise<{ user: User; accessToken: string | null }> => {
   try {
     isSigningIn = true;
-    provider.setCustomParameters(
-      forceConsent
-        ? { prompt: 'consent select_account' }
-        : { prompt: 'select_account' }
-    );
-    const result = await signInWithPopup(auth, provider);
-    const credential = GoogleAuthProvider.credentialFromResult(result);
-    if (!credential?.accessToken) {
-      throw new Error('Failed to get Google Workspace access token from sign-in.');
+    const hint = loginHint?.trim();
+    if (requestWorkspaceScopes) {
+      const params: Record<string, string> = { prompt: 'consent select_account' };
+      if (hint) params.login_hint = hint;
+      workspaceProvider.setCustomParameters(params);
+      const result = await signInWithPopup(auth, workspaceProvider);
+      const credential = GoogleAuthProvider.credentialFromResult(result);
+      if (!credential?.accessToken) {
+        throw new Error(
+          'Signed in, but Google did not grant Drive, Sheets, or Calendar permissions. Try clicking Connect again and approving access.'
+        );
+      }
+      cachedAccessToken = credential.accessToken;
+      cachedTokenUid = result.user.uid;
+      notifyTokenListeners(cachedAccessToken);
+      return { user: result.user, accessToken: cachedAccessToken };
     }
-    cachedAccessToken = credential.accessToken;
-    notifyTokenListeners(cachedAccessToken);
+
+    // Standard Firebase Google Sign-In without 32 Workspace scopes so studio members
+    // can sign in immediately without hitting Google Workspace OAuth consent blocks.
+    const params: Record<string, string> = { prompt: 'select_account' };
+    if (hint) params.login_hint = hint;
+    basicProvider.setCustomParameters(params);
+    const result = await signInWithPopup(auth, basicProvider);
+    if (cachedTokenUid !== result.user.uid) {
+      cachedAccessToken = null;
+      cachedTokenUid = null;
+      notifyTokenListeners(null);
+    }
     return { user: result.user, accessToken: cachedAccessToken };
   } finally {
     isSigningIn = false;
@@ -260,11 +327,13 @@ export const getAccessToken = async (): Promise<string | null> => {
 
 export const clearAccessToken = () => {
   cachedAccessToken = null;
+  cachedTokenUid = null;
   notifyTokenListeners(null);
 };
 
 export const logout = async (): Promise<void> => {
   cachedAccessToken = null;
+  cachedTokenUid = null;
   notifyTokenListeners(null);
   await auth.signOut();
 };

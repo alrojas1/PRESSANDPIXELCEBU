@@ -31,7 +31,6 @@ import {
 } from '../types/printshop';
 import { formatCompactDate, formatPHP, resolveOrderPayments } from '../utils/formatters';
 import {
-  downloadInvoicePdf,
   generateInvoicePdfBlob,
   savePdfBlob,
 } from '../utils/pdfInvoice';
@@ -142,7 +141,6 @@ export const InvoiceView: React.FC<InvoiceViewProps> = ({
     totals.layoutFee > 0 ||
     (pricing.rushEnabled && totals.rushFeeAmount > 0);
   const canSaveOrder = hasAnyLine || customer.name.trim() !== '' || customer.contact.trim() !== '';
-  const isExportBusy = isDownloadingPdf || isPrinting;
 
   const buildPdfParams = () => ({
     shop,
@@ -157,9 +155,18 @@ export const InvoiceView: React.FC<InvoiceViewProps> = ({
     orderStatus,
   });
 
+  const generatePdfWithTimeout = async (): Promise<{ blob: Blob; filename: string }> => {
+    return Promise.race([
+      generateInvoicePdfBlob(buildPdfParams()),
+      new Promise<never>((_, reject) =>
+        window.setTimeout(() => reject(new Error('PDF generation timed out.')), 7000)
+      ),
+    ]);
+  };
+
   const openPdfPrintModal = async (reason: string) => {
     try {
-      const { blob, filename } = await generateInvoicePdfBlob(buildPdfParams());
+      const { blob, filename } = await generatePdfWithTimeout();
       if (!isMountedRef.current) return;
       const url = URL.createObjectURL(blob);
       setPdfPreview((prev) => {
@@ -184,11 +191,12 @@ export const InvoiceView: React.FC<InvoiceViewProps> = ({
   };
 
   const handleDownloadPdf = async () => {
-    if (!hasAnyLine || isExportBusy) return;
+    if (isDownloadingPdf) return;
     setIsDownloadingPdf(true);
     setPrintNotice(null);
     try {
-      const filename = await downloadInvoicePdf(buildPdfParams());
+      const { blob, filename } = await generatePdfWithTimeout();
+      savePdfBlob(blob, filename);
       if (isMountedRef.current) {
         setPrintNotice({
           tone: 'info',
@@ -284,11 +292,11 @@ export const InvoiceView: React.FC<InvoiceViewProps> = ({
           cleanup();
         }, 5000);
       }
-    }, 600);
+    }, 500);
   };
 
   const handlePrint = () => {
-    if (!hasAnyLine || isExportBusy) return;
+    if (isPrinting) return;
     setIsPrinting(true);
     setPrintNotice(null);
 
@@ -429,8 +437,8 @@ export const InvoiceView: React.FC<InvoiceViewProps> = ({
           <button
             type="button"
             onClick={() => void handleDownloadPdf()}
-            disabled={!hasAnyLine || isExportBusy}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-[13px] font-bold text-slate-900 hover:bg-slate-50 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
+            disabled={isDownloadingPdf}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-[13px] font-bold text-slate-900 hover:bg-slate-50 disabled:opacity-60 disabled:cursor-wait cursor-pointer"
           >
             {isDownloadingPdf ? (
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -443,8 +451,8 @@ export const InvoiceView: React.FC<InvoiceViewProps> = ({
           <button
             type="button"
             onClick={handlePrint}
-            disabled={!hasAnyLine || isExportBusy}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-4 py-1.5 text-[13px] font-bold text-white hover:bg-blue-800 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
+            disabled={isPrinting}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-4 py-1.5 text-[13px] font-bold text-white hover:bg-blue-800 disabled:opacity-60 disabled:cursor-wait cursor-pointer"
           >
             {isPrinting ? (
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -455,6 +463,24 @@ export const InvoiceView: React.FC<InvoiceViewProps> = ({
           </button>
         </div>
       </div>
+
+      {!hasAnyLine && (
+        <div
+          role="note"
+          className="no-print flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs font-medium text-amber-950"
+        >
+          <span>
+            No priced items are selected yet — you can still click <strong>Download PDF</strong> or <strong>Print</strong> for a blank/draft sheet, or add items in Quote Calculator.
+          </span>
+          <button
+            type="button"
+            onClick={onBackToCalculator}
+            className="font-bold text-amber-900 underline hover:text-amber-700 cursor-pointer"
+          >
+            Add Items
+          </button>
+        </div>
+      )}
 
       {/* Customer Info & Payment Settlement Controls (hidden in print) */}
       <section

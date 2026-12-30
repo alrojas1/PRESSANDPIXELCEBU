@@ -23,6 +23,7 @@ import {
 import { createStarterSupplies, getSupplyTotalUnits } from './data/supplyPresets';
 import { MASTER_CATALOG_ENTRIES, MASTER_ENTRY_MAP, masterEntryToCatalogItem } from './data/masterPricingData';
 import {
+  formatGoogleAuthError,
   getAccessToken,
   googleSignIn,
   initAuth,
@@ -51,10 +52,12 @@ import {
   ensureUserAccountDoc,
   fetchCloudWorkspaceSnapshot,
   hasActiveVerifiedSession,
+  isStudioMemberEmail,
   pushCatalogItemToCloud,
   pushOrderToCloud,
   pushShopProfileToCloud,
   pushSupplyToCloud,
+  STUDIO_MEMBER_EMAILS,
   subscribeCloudCatalog,
   subscribeCloudOrders,
   subscribeCloudShopProfile,
@@ -75,11 +78,17 @@ import {
   deleteCalendarEvent,
   downloadDriveBackupJson,
   DriveFileSummary,
+  findExistingStudioDriveFolder,
+  findOrCreateStudioDriveFolder,
   getSpreadsheetMetadata,
   listDriveBackupAndSheetFiles,
   listUpcomingCalendarEvents,
   listUserCalendars,
+  moveFileToDriveFolder,
   openGooglePicker,
+  shareDriveFolderWithTeam,
+  STUDIO_DRIVE_EMAIL,
+  STUDIO_DRIVE_FOLDER_NAME,
   syncOrdersToExistingSheet,
   trashDriveFile,
   updateDriveBackup,
@@ -532,6 +541,7 @@ export default function App() {
   const [workspaceToken, setWorkspaceToken] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
   const [driveFiles, setDriveFiles] = useState<DriveFileSummary[]>([]);
+  const [studioDriveFolder, setStudioDriveFolder] = useState<DriveFileSummary | null>(null);
   const [driveBusy, setDriveBusy] = useState(false);
   const [calendars, setCalendars] = useState<CalendarSummary[]>([]);
   const [selectedCalendarId, setSelectedCalendarId] = useState<string>('primary');
@@ -927,6 +937,7 @@ export default function App() {
       setAuthReady(true);
       if (!user) {
         setDriveFiles([]);
+        setStudioDriveFolder(null);
         setCalendars([]);
         setCalendarEvents([]);
         setSelectedCalendarId('primary');
@@ -1648,8 +1659,12 @@ export default function App() {
     if (!token) return;
     setDriveBusy(true);
     try {
-      const files = await listDriveBackupAndSheetFiles(token);
+      const [files, folder] = await Promise.all([
+        listDriveBackupAndSheetFiles(token),
+        findExistingStudioDriveFolder(token).catch(() => null),
+      ]);
       setDriveFiles(files);
+      setStudioDriveFolder(folder);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Unable to list Google Drive files.');
     } finally {
@@ -1688,24 +1703,127 @@ export default function App() {
     void refreshCalendarData(null, calendarId);
   };
 
-  const handleGoogleSignIn = async (forceConsent = false) => {
+  const handleGoogleSignIn = async (requestWorkspace = false, loginHint?: string) => {
     if (!navigator.onLine) {
       showToast('You are currently offline. Connect to the internet to sign in with Google.');
       return;
     }
     setAuthLoading(true);
     try {
-      const { user, accessToken } = await googleSignIn(forceConsent);
+      const { user, accessToken } = await googleSignIn(requestWorkspace, loginHint);
       setAuthUser(user);
       setWorkspaceToken(accessToken);
-      showToast(`Signed in as ${user.email || user.displayName || 'Google user'}.`);
-      void refreshDriveFilesList(accessToken);
-      void refreshCalendarData(accessToken);
+      const label = user.email || user.displayName || 'Google user';
+      if (accessToken) {
+        showToast(
+          user.email?.toLowerCase() === STUDIO_DRIVE_EMAIL
+            ? `Connected ${STUDIO_DRIVE_EMAIL} Google Drive, Sheets & Calendar.`
+            : `Signed in as ${label}. Drive, Sheets & Calendar connected.`
+        );
+        void refreshDriveFilesList(accessToken);
+        void refreshCalendarData(accessToken);
+      } else if (isStudioMemberEmail(user.email)) {
+        setStudioDriveFolder(null);
+        showToast(`Signed in as ${label}. Connected to shared Press & Pixel Cebu studio sync.`);
+      } else {
+        setStudioDriveFolder(null);
+        showToast(`Signed in as ${label}.`);
+      }
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Google sign-in was cancelled or failed.');
+      showToast(formatGoogleAuthError(err, requestWorkspace));
     } finally {
       setAuthLoading(false);
     }
+  };
+
+  const handleConnectStudioDrive = async () => {
+    if (!navigator.onLine) {
+      showToast('You are currently offline. Connect to the internet to link Google Drive.');
+      return;
+    }
+    setAuthLoading(true);
+    try {
+      const { user, accessToken } = await googleSignIn(true, STUDIO_DRIVE_EMAIL);
+      setAuthUser(user);
+      setWorkspaceToken(accessToken);
+      if (accessToken) {
+        setDriveBusy(true);
+        try {
+          const folder = await findOrCreateStudioDriveFolder(accessToken);
+          setStudioDriveFolder(folder);
+          const files = await listDriveBackupAndSheetFiles(accessToken);
+          setDriveFiles(files);
+          void refreshCalendarData(accessToken);
+          showToast(
+            `Connected ${user.email || STUDIO_DRIVE_EMAIL} Google Drive (${folder.name}).`
+          );
+        } catch (driveErr) {
+          showToast(
+            driveErr instanceof Error
+              ? driveErr.message
+              : `Signed in as ${user.email || STUDIO_DRIVE_EMAIL}, but Drive folder setup failed.`
+          );
+        } finally {
+          setDriveBusy(false);
+        }
+      }
+    } catch (err) {
+      showToast(formatGoogleAuthError(err, true));
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleShareStudioDriveFolder = async () => {
+    const token = await getAccessToken();
+    if (!token) {
+      await handleConnectStudioDrive();
+      return;
+    }
+    let folder = studioDriveFolder;
+    if (!folder) {
+      setDriveBusy(true);
+      try {
+        folder = await findOrCreateStudioDriveFolder(token);
+        setStudioDriveFolder(folder);
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Unable to prepare studio Drive folder.');
+        setDriveBusy(false);
+        return;
+      } finally {
+        setDriveBusy(false);
+      }
+    }
+    const targetFolder = folder;
+    const myEmail = authUser?.email?.toLowerCase() || '';
+    const teammates = STUDIO_MEMBER_EMAILS.filter((email) => email.toLowerCase() !== myEmail);
+    setConfirmDialog({
+      title: 'Share Studio Drive Folder with Team?',
+      description: `Grant Editor access to the Google Drive folder "${targetFolder.name}" so your team can save, view, and restore the same backups and Sheets.`,
+      details: [
+        `Folder: ${targetFolder.name}`,
+        ...teammates.map((email) => `Editor: ${email}`),
+      ],
+      confirmLabel: 'Share Folder',
+      tone: 'primary',
+      onConfirm: async () => {
+        const freshToken = await getAccessToken();
+        if (!freshToken) {
+          showToast('Google Drive session expired. Please reconnect.');
+          return;
+        }
+        const res = await shareDriveFolderWithTeam(freshToken, targetFolder.id, [...teammates]);
+        if (res.failed.length === 0) {
+          showToast(
+            `Shared "${targetFolder.name}" with ${res.shared.length} studio account(s).`
+          );
+        } else {
+          showToast(
+            `Shared with ${res.shared.length} account(s); could not share with: ${res.failed.join(', ')}.`
+          );
+        }
+      },
+    });
   };
 
   const handleLogout = async () => {
@@ -1714,6 +1832,7 @@ export default function App() {
     setAuthUser(null);
     setWorkspaceToken(null);
     setDriveFiles([]);
+    setStudioDriveFolder(null);
     setCalendars([]);
     setCalendarEvents([]);
     setSelectedCalendarId('primary');
@@ -1812,14 +1931,23 @@ export default function App() {
   const handleCreateDriveBackup = async () => {
     const token = await getAccessToken();
     if (!token) {
-      await handleGoogleSignIn(true);
+      await handleConnectStudioDrive();
       return;
     }
     setDriveBusy(true);
     try {
+      let folder = studioDriveFolder;
+      if (!folder) {
+        folder = await findOrCreateStudioDriveFolder(token).catch(() => null);
+        if (folder) setStudioDriveFolder(folder);
+      }
       const filename = `press-pixel-cebu-backup-${getLocalDateISO()}.json`;
-      await createDriveBackup(token, buildBackupPayload(), filename);
-      showToast(`Saved ${filename} to your Google Drive.`);
+      await createDriveBackup(token, buildBackupPayload(), filename, folder?.id);
+      showToast(
+        folder
+          ? `Saved ${filename} to "${folder.name}" in Google Drive.`
+          : `Saved ${filename} to your Google Drive.`
+      );
       await refreshDriveFilesList(token);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Drive backup failed.');
@@ -1904,8 +2032,20 @@ export default function App() {
     setDriveBusy(true);
     try {
       const result = await createOrdersSpreadsheet(token, allOrders);
+      let folder = studioDriveFolder;
+      if (!folder) {
+        folder = await findOrCreateStudioDriveFolder(token).catch(() => null);
+        if (folder) setStudioDriveFolder(folder);
+      }
+      if (folder) {
+        await moveFileToDriveFolder(token, result.spreadsheetId, folder.id).catch(() => undefined);
+      }
       setLastSpreadsheetUrl(result.spreadsheetUrl);
-      showToast(`Exported ${allOrders.length} order(s) to a new Google Sheet.`);
+      showToast(
+        folder
+          ? `Exported ${allOrders.length} order(s) to Google Sheet inside "${folder.name}".`
+          : `Exported ${allOrders.length} order(s) to a new Google Sheet.`
+      );
       await refreshDriveFilesList(token);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Google Sheets export failed.');
@@ -2428,35 +2568,38 @@ export default function App() {
   };
 
   const handleLoadOrder = (order: SavedOrder, targetTab: ActiveTab = 'calculator') => {
-    commitCatalog((prev) => {
-      const existingIds = new Set(prev.map((i) => i.id));
-      const missingItems = order.catalogSnapshot
-        .filter((i) => !existingIds.has(i.id))
-        .map((i) => ({
-          ...i,
-          stockQty: typeof i.stockQty === 'number' ? i.stockQty : 0,
-          lowStockThreshold: typeof i.lowStockThreshold === 'number' ? i.lowStockThreshold : 5,
-          soldCount: typeof i.soldCount === 'number' ? i.soldCount : 0,
-        }));
-      return missingItems.length > 0 ? [...missingItems, ...prev] : prev;
-    });
+    const snapshot = Array.isArray(order.catalogSnapshot) ? order.catalogSnapshot : [];
+    if (snapshot.length > 0) {
+      commitCatalog((prev) => {
+        const existingIds = new Set(prev.map((i) => i.id));
+        const missingItems = snapshot
+          .filter((i) => i && typeof i.id === 'string' && !existingIds.has(i.id))
+          .map((i) => ({
+            ...i,
+            stockQty: typeof i.stockQty === 'number' ? i.stockQty : 0,
+            lowStockThreshold: typeof i.lowStockThreshold === 'number' ? i.lowStockThreshold : 5,
+            soldCount: typeof i.soldCount === 'number' ? i.soldCount : 0,
+          }));
+        return missingItems.length > 0 ? [...missingItems, ...prev] : prev;
+      });
+    }
     const resolved = resolveOrderPayments({
-      grandTotal: order.totals.grandTotal,
-      requiredDownpayment: order.totals.requiredDownpayment,
-      dpPaidAmount: order.dpPaidAmount,
+      grandTotal: order.totals?.grandTotal ?? 0,
+      requiredDownpayment: order.totals?.requiredDownpayment ?? 0,
+      dpPaidAmount: order.dpPaidAmount ?? 0,
       downpaymentPaid: order.downpaymentPaid,
       deliveryPaidAmount: order.deliveryPaidAmount,
       status: order.status,
     });
     setEditingOrderId(order.id);
-    setInvoiceNumber(order.invoiceNumber);
-    setDocumentType(order.documentType);
-    setCustomer({ ...order.customer });
-    setPricing({ ...order.pricing });
-    setQuantities({ ...order.quantities });
+    setInvoiceNumber(order.invoiceNumber || generateInvoiceNumber(shop.invoicePrefix));
+    setDocumentType(order.documentType === 'Sales Invoice' ? 'Sales Invoice' : 'Quotation');
+    setCustomer({ ...createBlankCustomer(), ...(order.customer || {}) });
+    setPricing(normalizePricingDefaults(order.pricing));
+    setQuantities(order.quantities && typeof order.quantities === 'object' ? { ...order.quantities } : {});
     setDownpaymentPaid(resolved.downpaymentPaid);
     setDeliveryPaidAmount(resolved.deliveryPaidAmount);
-    setOrderStatus(order.status);
+    setOrderStatus(order.status || 'Quoted (Pending DP)');
     setActiveTab(targetTab);
   };
 
@@ -3441,6 +3584,7 @@ export default function App() {
             hasWorkspaceToken={Boolean(workspaceToken)}
             authLoading={authLoading}
             driveFiles={driveFiles}
+            studioDriveFolder={studioDriveFolder}
             driveBusy={driveBusy}
             calendars={calendars}
             calendarEvents={calendarEvents}
@@ -3450,6 +3594,8 @@ export default function App() {
             onResetCatalogDefaults={handleResetCatalogDefaults}
             onRestoreFullBackup={handleRestoreFullBackup}
             onGoogleSignIn={handleGoogleSignIn}
+            onConnectStudioDrive={handleConnectStudioDrive}
+            onShareStudioDriveFolder={handleShareStudioDriveFolder}
             onLogout={handleLogout}
             onSyncAllToFirestore={handleSyncAllToFirestore}
             onRefreshDriveFiles={() => refreshDriveFilesList()}

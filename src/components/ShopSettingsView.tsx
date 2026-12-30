@@ -11,6 +11,7 @@ import {
   LogOut,
   RefreshCw,
   RotateCcw,
+  Share2,
   Sheet,
   Trash2,
   Upload,
@@ -22,6 +23,8 @@ import {
   CalendarEventSummary,
   CalendarSummary,
   DriveFileSummary,
+  STUDIO_DRIVE_EMAIL,
+  STUDIO_DRIVE_FOLDER_NAME,
 } from '../utils/googleWorkspace';
 import { ActiveSessionState, WorkspaceBackupPayload } from '../utils/storage';
 import { BrandLogoMark } from './BrandBanner';
@@ -38,6 +41,7 @@ interface ShopSettingsViewProps {
   hasWorkspaceToken: boolean;
   authLoading: boolean;
   driveFiles: DriveFileSummary[];
+  studioDriveFolder: DriveFileSummary | null;
   driveBusy: boolean;
   calendars: CalendarSummary[];
   calendarEvents: CalendarEventSummary[];
@@ -47,6 +51,8 @@ interface ShopSettingsViewProps {
   onResetCatalogDefaults: () => void;
   onRestoreFullBackup: (payload: WorkspaceBackupPayload) => void;
   onGoogleSignIn: (forceConsent?: boolean) => void;
+  onConnectStudioDrive: () => void;
+  onShareStudioDriveFolder: () => void;
   onLogout: () => void;
   onSyncAllToFirestore: () => void;
   onRefreshDriveFiles: () => void;
@@ -110,6 +116,7 @@ export const ShopSettingsView: React.FC<ShopSettingsViewProps> = ({
   hasWorkspaceToken,
   authLoading,
   driveFiles,
+  studioDriveFolder,
   driveBusy,
   calendars,
   calendarEvents,
@@ -119,6 +126,8 @@ export const ShopSettingsView: React.FC<ShopSettingsViewProps> = ({
   onResetCatalogDefaults,
   onRestoreFullBackup,
   onGoogleSignIn,
+  onConnectStudioDrive,
+  onShareStudioDriveFolder,
   onLogout,
   onSyncAllToFirestore,
   onRefreshDriveFiles,
@@ -488,12 +497,21 @@ export const ShopSettingsView: React.FC<ShopSettingsViewProps> = ({
           </p>
 
           {!authUser ? (
-            <div className="mt-4">
+            <div className="mt-4 flex flex-wrap items-center gap-2">
               <GoogleSignInButton
                 onClick={() => onGoogleSignIn(false)}
                 disabled={authLoading}
                 label={authLoading ? 'Signing in...' : 'Sign in with Google'}
               />
+              <button
+                type="button"
+                onClick={onConnectStudioDrive}
+                disabled={authLoading || driveBusy}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-blue-300 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-800 hover:bg-blue-100 disabled:opacity-50 cursor-pointer"
+              >
+                <FolderOpen className="h-3.5 w-3.5" />
+                <span>Connect {STUDIO_DRIVE_EMAIL} Drive</span>
+              </button>
             </div>
           ) : (
             <div className="mt-4 space-y-3">
@@ -513,6 +531,28 @@ export const ShopSettingsView: React.FC<ShopSettingsViewProps> = ({
                   <span>Sign Out</span>
                 </button>
               </div>
+
+              {(authUser.email?.toLowerCase() !== STUDIO_DRIVE_EMAIL || !hasWorkspaceToken) && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-200 bg-blue-50/60 px-3 py-2.5">
+                  <div className="min-w-0 text-xs text-slate-700">
+                    <div className="font-semibold text-slate-900">
+                      Studio Google Drive: {STUDIO_DRIVE_EMAIL}
+                    </div>
+                    <div className="text-[11px] text-slate-600">
+                      Connect this account to save backups and Sheets into the &ldquo;{STUDIO_DRIVE_FOLDER_NAME}&rdquo; folder on {STUDIO_DRIVE_EMAIL}&apos;s Drive.
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onConnectStudioDrive}
+                    disabled={authLoading || driveBusy}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-800 disabled:opacity-50 whitespace-nowrap cursor-pointer"
+                  >
+                    <FolderOpen className="h-3.5 w-3.5" />
+                    <span>Connect {STUDIO_DRIVE_EMAIL} Drive</span>
+                  </button>
+                </div>
+              )}
 
               <div className="flex flex-wrap items-center gap-2">
                 <button
@@ -591,6 +631,43 @@ export const ShopSettingsView: React.FC<ShopSettingsViewProps> = ({
                 )}
               </div>
 
+              {hasWorkspaceToken && (studioDriveFolder || authUser.email?.toLowerCase() === STUDIO_DRIVE_EMAIL) && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/80 px-3 py-2 text-xs text-slate-700">
+                  <div className="min-w-0">
+                    <span className="font-semibold text-slate-900">
+                      {studioDriveFolder?.name || STUDIO_DRIVE_FOLDER_NAME}
+                    </span>
+                    <span className="ml-1.5 text-[11px] text-slate-500">
+                      ({studioDriveFolder?.owners?.[0]?.emailAddress || authUser.email})
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {studioDriveFolder?.webViewLink && (
+                      <a
+                        href={studioDriveFolder.webViewLink}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-blue-700 hover:bg-slate-50"
+                      >
+                        <ExternalLink className="h-3 w-3" />
+                        <span>Open Folder</span>
+                      </a>
+                    )}
+                    {authUser.email?.toLowerCase() === STUDIO_DRIVE_EMAIL && (
+                      <button
+                        type="button"
+                        onClick={onShareStudioDriveFolder}
+                        disabled={driveBusy}
+                        className="inline-flex items-center gap-1 rounded border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50 cursor-pointer"
+                      >
+                        <Share2 className="h-3 w-3" />
+                        <span>Share Folder with Team</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
               {hasWorkspaceToken && calendars.length > 0 && (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-100 bg-blue-50/50 px-3 py-2 text-xs text-slate-700">
                   <span className="inline-flex items-center gap-1.5 font-medium">
@@ -640,11 +717,14 @@ export const ShopSettingsView: React.FC<ShopSettingsViewProps> = ({
                         >
                           <div className="min-w-0">
                             <div className="truncate font-semibold text-slate-900">{file.name}</div>
-                            {file.modifiedTime && (
-                              <div className="text-[11px] text-slate-500">
-                                Modified {new Date(file.modifiedTime).toLocaleDateString()}
-                              </div>
-                            )}
+                            <div className="text-[11px] text-slate-500">
+                              {file.modifiedTime
+                                ? `Modified ${new Date(file.modifiedTime).toLocaleDateString()}`
+                                : 'Google Drive file'}
+                              {file.owners?.[0]?.emailAddress
+                                ? ` · ${file.owners[0].emailAddress}`
+                                : ''}
+                            </div>
                           </div>
                           <div className="flex shrink-0 items-center gap-1">
                             {isJson && (
