@@ -44,6 +44,7 @@ export const MasterImportModal: React.FC<MasterImportModalProps> = ({
     addNew: true,
     updateExisting: true,
     preserveBlankFields: true,
+    autoCategorize: true,
     defaultSection: 'mugs_drinkware',
   });
 
@@ -57,13 +58,18 @@ export const MasterImportModal: React.FC<MasterImportModalProps> = ({
     let added = 0;
     let unchanged = 0;
     let skipped = 0;
+    let supplyWarningCount = 0;
     for (const row of plan) {
-      if (row.action === 'update') updated += 1;
-      else if (row.action === 'add') added += 1;
-      else if (row.action === 'unchanged') unchanged += 1;
+      if (row.action === 'update') {
+        updated += 1;
+        if (row.isLikelySupply) supplyWarningCount += 1;
+      } else if (row.action === 'add') {
+        added += 1;
+        if (row.isLikelySupply) supplyWarningCount += 1;
+      } else if (row.action === 'unchanged') unchanged += 1;
       else skipped += 1;
     }
-    return { updated, added, unchanged, skipped, totalChanges: updated + added };
+    return { updated, added, unchanged, skipped, supplyWarningCount, totalChanges: updated + added };
   }, [plan]);
 
   if (!open) return null;
@@ -276,6 +282,20 @@ export const MasterImportModal: React.FC<MasterImportModalProps> = ({
                     />
                     <span>Keep existing values when a cell in the file is blank</span>
                   </label>
+                  <label className="flex cursor-pointer items-center gap-2 font-medium">
+                    <input
+                      type="checkbox"
+                      checked={options.autoCategorize}
+                      onChange={(e) =>
+                        setOptions((prev) => ({
+                          ...prev,
+                          autoCategorize: e.target.checked,
+                        }))
+                      }
+                      className="h-4 w-4 accent-blue-700 cursor-pointer"
+                    />
+                    <span>Auto-categorize section &amp; tab from item name</span>
+                  </label>
                 </div>
 
                 <div className="flex flex-col gap-2 text-xs">
@@ -341,6 +361,15 @@ export const MasterImportModal: React.FC<MasterImportModalProps> = ({
                 </span>
               </div>
 
+              {counts.supplyWarningCount > 0 && (
+                <div className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+                  <span>
+                    {counts.supplyWarningCount} row(s) look like consumables or packaging (ink, sublimation paper, thermal tape, boxes). Those usually belong in the <strong>Supplies &amp; Inks</strong> tab rather than blank product pricing.
+                  </span>
+                </div>
+              )}
+
               {/* Preview Table */}
               <div className="overflow-x-auto rounded-lg border border-slate-200">
                 <table className="w-full min-w-[780px] border-collapse text-left text-xs">
@@ -394,11 +423,21 @@ export const MasterImportModal: React.FC<MasterImportModalProps> = ({
                               </div>
                             )}
                           </td>
-                          <td className="px-3 py-2 font-semibold text-slate-900">{item.name}</td>
+                          <td className="px-3 py-2 font-semibold text-slate-900">
+                            <div>{item.name}</div>
+                            {entry.isLikelySupply && (
+                              <span className="mt-0.5 inline-block rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                                Supply?
+                              </span>
+                            )}
+                          </td>
                           <td className="px-2 py-2 text-slate-600">
-                            {item.masterSection
-                              ? sectionLabelMap.get(item.masterSection) ?? item.category
-                              : item.category}
+                            <div className="font-medium text-slate-800">
+                              {item.masterSection
+                                ? sectionLabelMap.get(item.masterSection) ?? item.category
+                                : item.category}
+                            </div>
+                            <div className="text-[10px] text-slate-500">{item.category}</div>
                           </td>
                           <td className="px-2 py-2 text-right font-mono tabular-nums">
                             {formatPHP(item.blankCost ?? item.cost)}

@@ -12,7 +12,7 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['favicon.ico'],
+        includeAssets: ['apple-touch-icon.png'],
         manifest: {
           id: '/',
           name: 'Press & Pixel Cebu',

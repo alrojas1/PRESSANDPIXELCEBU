@@ -9,8 +9,10 @@ import {
   Trash2,
   Unlock,
   Upload,
+  Wand2,
   X,
 } from 'lucide-react';
+import { PRODUCT_CATEGORIES } from '../data/defaultCatalog';
 import { MASTER_COST_ASSUMPTIONS, MASTER_SECTIONS } from '../data/masterPricingData';
 import { CatalogItem, MasterSectionId, ProductCategory } from '../types/printshop';
 import { formatPHP, getLocalDateISO } from '../utils/formatters';
@@ -30,6 +32,7 @@ interface MasterPricingViewProps {
   onDeleteCatalogItem: (itemId: string) => void;
   onAddToQuote: (itemId: string) => void;
   onSyncAllMasterRates: () => void;
+  onAutoCategorize: () => void;
 }
 
 type MasterFilterSection = 'All' | MasterSectionId | 'FloorAlerts';
@@ -41,6 +44,7 @@ interface MasterDraft extends Record<string, unknown> {
   editUnlocked: boolean;
   showAddForm: boolean;
   newSection: MasterSectionId;
+  newCategory?: ProductCategory;
   newName: string;
   newBlankCost: string;
   newTotalCost: string;
@@ -61,6 +65,7 @@ const DEFAULT_MASTER_DRAFT: MasterDraft = {
   editUnlocked: false,
   showAddForm: false,
   newSection: 'mugs_drinkware',
+  newCategory: 'Mugs',
   newName: '',
   newBlankCost: '',
   newTotalCost: '',
@@ -77,7 +82,7 @@ const DEFAULT_MASTER_DRAFT: MasterDraft = {
 const SECTION_TO_CATEGORY: Record<MasterSectionId, ProductCategory> = {
   mugs_drinkware: 'Mugs',
   apparel_caps: 'Apparel',
-  accessories_textiles: 'Textile & Caps',
+  accessories_textiles: 'Desk & Gifts',
   cardboard_ceramics_metal: 'Awards & Decor',
   glass_plaques: 'Awards & Decor',
 };
@@ -144,6 +149,7 @@ export const MasterPricingView: React.FC<MasterPricingViewProps> = ({
   onDeleteCatalogItem,
   onAddToQuote,
   onSyncAllMasterRates,
+  onAutoCategorize,
 }) => {
   const [draft, setDraft] = usePersistedSectionState<MasterDraft>('master', DEFAULT_MASTER_DRAFT);
   const [showImportModal, setShowImportModal] = useState(false);
@@ -180,7 +186,7 @@ export const MasterPricingView: React.FC<MasterPricingViewProps> = ({
     const newItem: CatalogItem = {
       id: `mst-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       name: trimmedName,
-      category: SECTION_TO_CATEGORY[section] ?? 'Custom',
+      category: draft.newCategory || SECTION_TO_CATEGORY[section] || 'Custom',
       unitLabel: 'pc',
       cost: totalCost,
       blankCost,
@@ -363,6 +369,15 @@ export const MasterPricingView: React.FC<MasterPricingViewProps> = ({
 
             <button
               type="button"
+              onClick={onAutoCategorize}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-800 hover:bg-indigo-100 whitespace-nowrap cursor-pointer"
+            >
+              <Wand2 className="h-3.5 w-3.5" />
+              <span>Auto-Categorize</span>
+            </button>
+
+            <button
+              type="button"
               onClick={onSyncAllMasterRates}
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap cursor-pointer"
             >
@@ -408,16 +423,18 @@ export const MasterPricingView: React.FC<MasterPricingViewProps> = ({
               </button>
             </div>
 
-            <label className="col-span-2 flex flex-col gap-1 lg:col-span-3">
+            <label className="col-span-2 flex flex-col gap-1 lg:col-span-2">
               <span className="text-[11px] font-semibold text-slate-600">Section</span>
               <select
                 value={draft.newSection || 'mugs_drinkware'}
-                onChange={(e) =>
+                onChange={(e) => {
+                  const sec = e.target.value as MasterSectionId;
                   setDraft((prev) => ({
                     ...prev,
-                    newSection: e.target.value as MasterSectionId,
-                  }))
-                }
+                    newSection: sec,
+                    newCategory: SECTION_TO_CATEGORY[sec],
+                  }));
+                }}
                 className="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
               >
                 {MASTER_SECTIONS.map((s) => (
@@ -428,7 +445,27 @@ export const MasterPricingView: React.FC<MasterPricingViewProps> = ({
               </select>
             </label>
 
-            <label className="col-span-2 flex flex-col gap-1 lg:col-span-5">
+            <label className="col-span-2 flex flex-col gap-1 lg:col-span-2">
+              <span className="text-[11px] font-semibold text-slate-600">Tab Category</span>
+              <select
+                value={draft.newCategory || SECTION_TO_CATEGORY[draft.newSection || 'mugs_drinkware']}
+                onChange={(e) =>
+                  setDraft((prev) => ({
+                    ...prev,
+                    newCategory: e.target.value as ProductCategory,
+                  }))
+                }
+                className="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
+              >
+                {PRODUCT_CATEGORIES.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="col-span-2 flex flex-col gap-1 lg:col-span-4">
               <span className="text-[11px] font-semibold text-slate-600">Item Description</span>
               <input
                 type="text"
@@ -827,24 +864,42 @@ export const MasterPricingView: React.FC<MasterPricingViewProps> = ({
                                     }
                                     className="w-full min-w-[180px] rounded border border-slate-300 bg-white px-1.5 py-1 text-xs font-semibold text-slate-900 focus:border-blue-600 focus:outline-none"
                                   />
-                                  <select
-                                    aria-label={`${item.name} section`}
-                                    value={item.masterSection || 'mugs_drinkware'}
-                                    onChange={(e) => {
-                                      const sec = e.target.value as MasterSectionId;
-                                      onUpdateCatalogItem(item.id, {
-                                        masterSection: sec,
-                                        category: SECTION_TO_CATEGORY[sec] ?? item.category,
-                                      });
-                                    }}
-                                    className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] text-slate-600 focus:border-blue-600 focus:outline-none"
-                                  >
-                                    {MASTER_SECTIONS.map((s) => (
-                                      <option key={s.id} value={s.id}>
-                                        {s.shortTitle}
-                                      </option>
-                                    ))}
-                                  </select>
+                                  <div className="flex flex-wrap items-center gap-1">
+                                    <select
+                                      aria-label={`${item.name} section`}
+                                      value={item.masterSection || 'mugs_drinkware'}
+                                      onChange={(e) => {
+                                        const sec = e.target.value as MasterSectionId;
+                                        onUpdateCatalogItem(item.id, {
+                                          masterSection: sec,
+                                          category: SECTION_TO_CATEGORY[sec] ?? item.category,
+                                        });
+                                      }}
+                                      className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] text-slate-600 focus:border-blue-600 focus:outline-none"
+                                    >
+                                      {MASTER_SECTIONS.map((s) => (
+                                        <option key={s.id} value={s.id}>
+                                          {s.shortTitle}
+                                        </option>
+                                      ))}
+                                    </select>
+                                    <select
+                                      aria-label={`${item.name} tab category`}
+                                      value={item.category}
+                                      onChange={(e) =>
+                                        onUpdateCatalogItem(item.id, {
+                                          category: e.target.value as ProductCategory,
+                                        })
+                                      }
+                                      className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] text-slate-600 focus:border-blue-600 focus:outline-none"
+                                    >
+                                      {PRODUCT_CATEGORIES.map((cat) => (
+                                        <option key={cat} value={cat}>
+                                          {cat}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </div>
                                 </div>
                               ) : (
                                 <>

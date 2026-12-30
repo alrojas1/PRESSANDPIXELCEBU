@@ -346,38 +346,37 @@ export async function pushCatalogItemToCloud(
 
   await writeDocWithMetaRetry(rawUid, ref, path, uid, (meta) => {
     const hasValidServerMeta = Boolean(meta && meta.createdAt != null && meta.ownerId);
+    const safeNonNeg = (val: unknown, fallback = 0): number => {
+      const n = Number(val);
+      return Number.isFinite(n) && n >= 0 ? n : fallback;
+    };
+    const safeNullableNonNeg = (val: unknown): number | null => {
+      if (typeof val !== 'number' || !Number.isFinite(val)) return null;
+      return Math.max(0, val);
+    };
     return {
       ownerId: hasValidServerMeta ? meta!.ownerId : uid,
       ...(target.isSharedStudio ? { studioId: meta?.studioId || SHARED_STUDIO_ID } : {}),
       id: itemId,
       name: clampString(item.name.trim() || 'Print Product', 160),
       category: clampString(item.category || 'Custom', 64),
-      unitLabel: clampString(item.unitLabel || 'pc', 32),
-      cost: Math.max(0, Number(item.cost) || 0),
-      blankCost:
-        typeof item.blankCost === 'number' ? Math.max(0, item.blankCost) : null,
-      defaultQty: Math.max(0, Number(item.defaultQty) || 1),
-      manualPrice:
-        typeof item.manualPrice === 'number' ? Math.max(0, item.manualPrice) : null,
-      stockQty: Math.max(0, Number(item.stockQty) || 0),
-      lowStockThreshold: Math.max(0, Number(item.lowStockThreshold) || 0),
-      soldCount: Math.max(0, Number(item.soldCount) || 0),
+      unitLabel: clampString((item.unitLabel || '').trim() || 'pc', 32),
+      cost: safeNonNeg(item.cost, 0),
+      blankCost: safeNullableNonNeg(item.blankCost),
+      defaultQty: safeNonNeg(item.defaultQty, 1),
+      manualPrice: safeNullableNonNeg(item.manualPrice),
+      stockQty: safeNonNeg(item.stockQty, 0),
+      lowStockThreshold: safeNonNeg(item.lowStockThreshold, 0),
+      soldCount: safeNonNeg(item.soldCount, 0),
       isCustom: Boolean(item.isCustom),
       masterSection: item.masterSection ? clampString(item.masterSection, 64) : null,
-      directRetail:
-        typeof item.directRetail === 'number' ? Math.max(0, item.directRetail) : null,
-      directMinFloor:
-        typeof item.directMinFloor === 'number' ? Math.max(0, item.directMinFloor) : null,
-      resellerBuy1_9:
-        typeof item.resellerBuy1_9 === 'number' ? Math.max(0, item.resellerBuy1_9) : null,
-      resellerBuy10_50:
-        typeof item.resellerBuy10_50 === 'number' ? Math.max(0, item.resellerBuy10_50) : null,
-      resellerBuy51Plus:
-        typeof item.resellerBuy51Plus === 'number' ? Math.max(0, item.resellerBuy51Plus) : null,
-      resellerMinFloor:
-        typeof item.resellerMinFloor === 'number' ? Math.max(0, item.resellerMinFloor) : null,
-      mandatoryMsrp:
-        typeof item.mandatoryMsrp === 'number' ? Math.max(0, item.mandatoryMsrp) : null,
+      directRetail: safeNullableNonNeg(item.directRetail),
+      directMinFloor: safeNullableNonNeg(item.directMinFloor),
+      resellerBuy1_9: safeNullableNonNeg(item.resellerBuy1_9),
+      resellerBuy10_50: safeNullableNonNeg(item.resellerBuy10_50),
+      resellerBuy51Plus: safeNullableNonNeg(item.resellerBuy51Plus),
+      resellerMinFloor: safeNullableNonNeg(item.resellerMinFloor),
+      mandatoryMsrp: safeNullableNonNeg(item.mandatoryMsrp),
       createdAt: hasValidServerMeta ? meta!.createdAt : serverTimestamp(),
       updatedAt: serverTimestamp(),
     };

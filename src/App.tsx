@@ -22,6 +22,7 @@ import {
 } from './data/defaultCatalog';
 import { createStarterSupplies, getSupplyTotalUnits } from './data/supplyPresets';
 import { MASTER_CATALOG_ENTRIES, MASTER_ENTRY_MAP, masterEntryToCatalogItem } from './data/masterPricingData';
+import { autoCategorizeCatalogItems } from './utils/masterImport';
 import {
   formatGoogleAuthError,
   getAccessToken,
@@ -3246,7 +3247,57 @@ export default function App() {
         syncSingleCatalogItemCloud(item);
       }
     }
-    showToast('Synced all 46 items to Master Costing & Pricing v13 rates (stock kept intact).');
+    showToast(`Synced all ${next.length} items to Master Costing & Pricing v13 rates (stock kept intact).`);
+  };
+
+  const handleAutoCategorizeCatalog = () => {
+    const { nextCatalog, changedItems, movedCount, priceUpdatedCount } = autoCategorizeCatalogItems(
+      latestSnapshotRef.current.catalog
+    );
+    if (changedItems.length === 0) {
+      showToast('All items are already in the right section, tab, and pricing baseline.');
+      return;
+    }
+
+    for (const item of changedItems) {
+      clearRemovedCatalogId(item.id);
+      clearPendingDeletedCatalogId(item.id);
+      queuePendingCatalogSyncId(item.id);
+    }
+
+    commitCatalog(nextCatalog);
+
+    const user = authUserRef.current;
+    const isOnlineSignedIn = Boolean(user && user.emailVerified && navigator.onLine);
+    if (isOnlineSignedIn && user) {
+      const uid = user.uid;
+      void (async () => {
+        const BATCH_SIZE = 5;
+        for (let i = 0; i < changedItems.length; i += BATCH_SIZE) {
+          if (!navigator.onLine || authUserRef.current?.uid !== uid) break;
+          const chunk = changedItems.slice(i, i + BATCH_SIZE);
+          await Promise.allSettled(
+            chunk.map(async (item) => {
+              try {
+                await pushCatalogItemToCloud(uid, item);
+                clearPendingCatalogSyncId(item.id);
+              } catch {
+                queuePendingCatalogSyncId(item.id);
+              }
+            })
+          );
+        }
+      })();
+    }
+
+    const parts: string[] = [];
+    if (movedCount > 0) parts.push(`${movedCount} categorized`);
+    if (priceUpdatedCount > 0) parts.push(`${priceUpdatedCount} prices backfilled`);
+    showToast(
+      `Updated ${changedItems.length} item(s) (${parts.join(', ')}). ${
+        isOnlineSignedIn ? 'Auto-saved locally & syncing to cloud.' : 'Auto-saved offline (will sync when online).'
+      }`
+    );
   };
 
   const handleImportMasterItems = (
@@ -3280,12 +3331,24 @@ export default function App() {
     const user = authUserRef.current;
     const isOnlineSignedIn = Boolean(user && user.emailVerified && navigator.onLine);
     if (isOnlineSignedIn && user) {
-      void Promise.allSettled(
-        itemsToSave.map(async (item) => {
-          await pushCatalogItemToCloud(user.uid, item);
-          clearPendingCatalogSyncId(item.id);
-        })
-      );
+      const uid = user.uid;
+      void (async () => {
+        const BATCH_SIZE = 5;
+        for (let i = 0; i < itemsToSave.length; i += BATCH_SIZE) {
+          if (!navigator.onLine || authUserRef.current?.uid !== uid) break;
+          const chunk = itemsToSave.slice(i, i + BATCH_SIZE);
+          await Promise.allSettled(
+            chunk.map(async (item) => {
+              try {
+                await pushCatalogItemToCloud(uid, item);
+                clearPendingCatalogSyncId(item.id);
+              } catch {
+                queuePendingCatalogSyncId(item.id);
+              }
+            })
+          );
+        }
+      })();
     }
 
     const parts: string[] = [];
@@ -3635,6 +3698,7 @@ export default function App() {
             onDeleteCatalogItem={handleDeleteCustomItem}
             onAddToQuote={handleAddFromMasterToQuote}
             onSyncAllMasterRates={handleSyncAllMasterRates}
+            onAutoCategorize={handleAutoCategorizeCatalog}
           />
         )}
 

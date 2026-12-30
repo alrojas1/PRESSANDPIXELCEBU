@@ -1,12 +1,12 @@
 import * as XLSX from 'xlsx';
-import { MASTER_SECTIONS } from '../data/masterPricingData';
+import { MASTER_ENTRY_MAP, MASTER_SECTIONS } from '../data/masterPricingData';
 import { CatalogItem, MasterSectionId, ProductCategory } from '../types/printshop';
 import { getLocalDateISO } from './formatters';
 
 export const SECTION_TO_CATEGORY_MAP: Record<MasterSectionId, ProductCategory> = {
   mugs_drinkware: 'Mugs',
   apparel_caps: 'Apparel',
-  accessories_textiles: 'Textile & Caps',
+  accessories_textiles: 'Desk & Gifts',
   cardboard_ceramics_metal: 'Awards & Decor',
   glass_plaques: 'Awards & Decor',
 };
@@ -46,6 +46,7 @@ export interface MasterImportOptions {
   addNew: boolean;
   updateExisting: boolean;
   preserveBlankFields: boolean;
+  autoCategorize: boolean;
   defaultSection: MasterSectionId;
 }
 
@@ -55,6 +56,7 @@ export interface MasterImportPlanRow {
   row: ParsedMasterRow;
   mergedItem: CatalogItem;
   changedFields: string[];
+  isLikelySupply?: boolean;
 }
 
 const COLUMN_ALIASES: Record<keyof ParsedMasterRow, string[]> = {
@@ -129,9 +131,68 @@ const VALID_CATEGORIES = new Set<ProductCategory>([
   'Mugs',
   'Apparel',
   'Textile & Caps',
+  'Desk & Gifts',
   'Awards & Decor',
   'Custom',
 ]);
+
+export interface InferredPlacement {
+  masterSection: MasterSectionId;
+  category: ProductCategory;
+  isLikelySupply: boolean;
+}
+
+export function inferItemPlacement(name: string): InferredPlacement {
+  const lower = name.toLowerCase();
+
+  const isLikelySupply =
+    /\b(printer ink|sublimation ink|pigment ink|ink bottle|cyan|magenta|yellow|transfer paper|sublimation paper|butcher paper|blowout paper|teflon|thermal tape|heat[- ]?resistant tape|heat tape|kapton|mug box|gift box|packaging|bubble wrap|ream|carton of|nozzle cleaner|cleaning solution)\b/i.test(
+      lower
+    );
+
+  // 5. Glass, Crystal & Plaques
+  if (/\b(crystal|plaque|glass clock|glass frame|ty-\d+|bl-\d+|acrylic award)\b/i.test(lower)) {
+    if (/\bkeychain\b/i.test(lower)) {
+      return { masterSection: 'glass_plaques', category: 'Desk & Gifts', isLikelySupply };
+    }
+    return { masterSection: 'glass_plaques', category: 'Awards & Decor', isLikelySupply };
+  }
+
+  // 4. Cardboard, Ceramics, Metal, Awards & Puzzles
+  if (/\bpuzzle|jigsaw\b/i.test(lower)) {
+    return { masterSection: 'cardboard_ceramics_metal', category: 'Desk & Gifts', isLikelySupply };
+  }
+  if (
+    /\b(rock photo|sh-\d+|coated plate|ceramic plate|plate \d+|metal sheet|aluminum sheet|glitterized|l34|medal|pin badge|badge|slate|tile|award|frame 20)\b/i.test(
+      lower
+    )
+  ) {
+    return { masterSection: 'cardboard_ceramics_metal', category: 'Awards & Decor', isLikelySupply };
+  }
+
+  // 1. Mugs & Drinkware
+  if (/\b(mug|tumbler|jug|flask|straw cup|beer mug|magic mug|frosted|sipper|water bottle|glassware|cup)\b/i.test(lower)) {
+    return { masterSection: 'mugs_drinkware', category: 'Mugs', isLikelySupply };
+  }
+
+  // 2. Apparel & Caps
+  if (/\b(cap|hat|trucker|visor|beanie)\b/i.test(lower)) {
+    return { masterSection: 'apparel_caps', category: 'Textile & Caps', isLikelySupply };
+  }
+  if (/\b(shirt|t-shirt|tshirt|drifit|dri-fit|polo|hoodie|jacket|jersey|singlet|sando|sweater|apparel)\b/i.test(lower)) {
+    return { masterSection: 'apparel_caps', category: 'Apparel', isLikelySupply };
+  }
+
+  // 3. Accessories & Textiles
+  if (/\b(towel|fan|foldable fan|tote|bag|pouch|lanyard|pillow|apron|canvas|sock|handkerchief|fabric|textile|umbrella)\b/i.test(lower)) {
+    return { masterSection: 'accessories_textiles', category: 'Textile & Caps', isLikelySupply };
+  }
+  if (/\b(mouse ?pad|gaming pad|ref magnet|magnet|keychain|coaster|pen|notebook|desk|gift|badge reel|id lace)\b/i.test(lower)) {
+    return { masterSection: 'accessories_textiles', category: 'Desk & Gifts', isLikelySupply };
+  }
+
+  return { masterSection: 'mugs_drinkware', category: 'Custom', isLikelySupply };
+}
 
 function normalizeHeader(raw: unknown): string {
   return String(raw ?? '')
@@ -198,12 +259,19 @@ function resolveCategory(raw: unknown): ProductCategory | undefined {
   if (!str) return undefined;
   if (VALID_CATEGORIES.has(str as ProductCategory)) return str as ProductCategory;
   const lower = str.toLowerCase();
-  if (lower.includes('mug') || lower.includes('drink')) return 'Mugs';
-  if (lower.includes('apparel') || lower.includes('shirt') || lower.includes('jersey')) return 'Apparel';
-  if (lower.includes('textile') || lower.includes('cap') || lower.includes('tote') || lower.includes('bag')) {
+  if (lower.includes('mug') || lower.includes('drink') || lower.includes('tumbler') || lower.includes('jug')) {
+    return 'Mugs';
+  }
+  if (lower.includes('apparel') || lower.includes('shirt') || lower.includes('jersey') || lower.includes('polo') || lower.includes('hoodie')) {
+    return 'Apparel';
+  }
+  if (lower.includes('desk') || lower.includes('gift') || lower.includes('mouse') || lower.includes('magnet') || lower.includes('puzzle') || lower.includes('keychain')) {
+    return 'Desk & Gifts';
+  }
+  if (lower.includes('textile') || lower.includes('cap') || lower.includes('hat') || lower.includes('tote') || lower.includes('bag') || lower.includes('towel') || lower.includes('fan')) {
     return 'Textile & Caps';
   }
-  if (lower.includes('award') || lower.includes('decor') || lower.includes('plaque') || lower.includes('glass')) {
+  if (lower.includes('award') || lower.includes('decor') || lower.includes('plaque') || lower.includes('glass') || lower.includes('crystal') || lower.includes('metal') || lower.includes('rock') || lower.includes('medal')) {
     return 'Awards & Decor';
   }
   if (lower.includes('custom')) return 'Custom';
@@ -542,6 +610,7 @@ export function buildMasterImportPlan(
   }
 
   const plan: MasterImportPlanRow[] = [];
+  const planIndexById = new Map<string, number>();
   const usedIds = new Set<string>(catalog.map((c) => c.id));
 
   rows.forEach((row, idx) => {
@@ -565,26 +634,35 @@ export function buildMasterImportPlan(
     if (existing) {
       const changedFields: string[] = [];
       const next: CatalogItem = { ...existing };
+      const inferred = options.autoCategorize ? inferItemPlacement(row.name || existing.name) : null;
 
       if (row.name && row.name !== existing.name) {
         next.name = row.name;
         changedFields.push('Name');
       }
 
-      const targetSection = row.masterSection ?? existing.masterSection ?? options.defaultSection;
-      if (row.masterSection && row.masterSection !== existing.masterSection) {
-        next.masterSection = targetSection;
-        changedFields.push('Section');
-      } else if (!existing.masterSection) {
+      const targetSection =
+        row.masterSection ??
+        existing.masterSection ??
+        inferred?.masterSection ??
+        options.defaultSection;
+      if (targetSection !== existing.masterSection) {
         next.masterSection = targetSection;
         changedFields.push('Section');
       }
 
-      if (row.category && row.category !== existing.category) {
-        next.category = row.category;
+      const targetCategory =
+        row.category ??
+        (row.masterSection && row.masterSection !== existing.masterSection
+          ? SECTION_TO_CATEGORY_MAP[row.masterSection]
+          : undefined) ??
+        (options.autoCategorize && inferred && inferred.category !== 'Custom' && existing.category === 'Custom'
+          ? inferred.category
+          : undefined) ??
+        existing.category;
+      if (targetCategory !== existing.category) {
+        next.category = targetCategory;
         changedFields.push('Category');
-      } else if (row.masterSection && row.masterSection !== existing.masterSection) {
-        next.category = SECTION_TO_CATEGORY_MAP[row.masterSection] ?? next.category;
       }
 
       if (row.unitLabel && row.unitLabel !== existing.unitLabel) {
@@ -640,36 +718,78 @@ export function buildMasterImportPlan(
         changedFields.push('Manual Price');
       }
 
+      const priorIdx = planIndexById.get(existing.id);
+      if (priorIdx !== undefined) {
+        const prior = plan[priorIdx];
+        const mergedFields = Array.from(new Set([...prior.changedFields, ...changedFields]));
+        const nextAction =
+          prior.action === 'add'
+            ? 'add'
+            : !options.updateExisting
+              ? 'skip'
+              : mergedFields.length > 0
+                ? 'update'
+                : 'unchanged';
+        plan[priorIdx] = {
+          ...prior,
+          action: nextAction,
+          row,
+          mergedItem: next,
+          changedFields: mergedFields,
+          isLikelySupply: prior.isLikelySupply || inferred?.isLikelySupply,
+        };
+        byId.set(existing.id, next);
+        byNormName.set(normalizeName(next.name), next);
+        return;
+      }
+
       if (!options.updateExisting) {
+        planIndexById.set(existing.id, plan.length);
         plan.push({
           action: 'skip',
           existingItem: existing,
           row,
           mergedItem: existing,
           changedFields,
+          isLikelySupply: inferred?.isLikelySupply,
         });
       } else if (changedFields.length === 0) {
+        planIndexById.set(existing.id, plan.length);
         plan.push({
           action: 'unchanged',
           existingItem: existing,
           row,
           mergedItem: existing,
           changedFields: [],
+          isLikelySupply: inferred?.isLikelySupply,
         });
       } else {
+        planIndexById.set(existing.id, plan.length);
         plan.push({
           action: 'update',
           existingItem: existing,
           row,
           mergedItem: next,
           changedFields,
+          isLikelySupply: inferred?.isLikelySupply,
         });
+        byId.set(existing.id, next);
+        byNormName.set(normalizeName(next.name), next);
       }
       return;
     }
 
     // New item
-    const section = row.masterSection ?? options.defaultSection;
+    const inferred = options.autoCategorize ? inferItemPlacement(row.name) : null;
+    const section =
+      row.masterSection ??
+      (inferred && inferred.category !== 'Custom' ? inferred.masterSection : undefined) ??
+      options.defaultSection;
+    const category =
+      row.category ??
+      (inferred && inferred.category !== 'Custom' ? inferred.category : undefined) ??
+      SECTION_TO_CATEGORY_MAP[section] ??
+      'Custom';
     const blankCost = row.blankCost ?? row.cost ?? 0;
     const totalCost = row.cost ?? row.blankCost ?? 0;
     const sanitizedIncomingId =
@@ -682,8 +802,8 @@ export function buildMasterImportPlan(
     const newItem: CatalogItem = {
       id: newId,
       name: row.name,
-      category: row.category ?? SECTION_TO_CATEGORY_MAP[section] ?? 'Custom',
-      unitLabel: row.unitLabel || 'pc',
+      category,
+      unitLabel: (row.unitLabel || '').trim() || 'pc',
       cost: totalCost,
       blankCost,
       defaultQty: 0,
@@ -702,15 +822,99 @@ export function buildMasterImportPlan(
       mandatoryMsrp: row.mandatoryMsrp ?? 0,
     };
 
+    planIndexById.set(newId, plan.length);
     plan.push({
       action: options.addNew ? 'add' : 'skip',
       row,
       mergedItem: newItem,
       changedFields: ['New Item'],
+      isLikelySupply: inferred?.isLikelySupply,
     });
+    if (options.addNew) {
+      byId.set(newId, newItem);
+      byNormName.set(normalizeName(newItem.name), newItem);
+      const sku = extractLeadingSku(newItem.name);
+      if (sku && !bySku.has(sku)) bySku.set(sku, newItem);
+    }
   });
 
   return plan;
+}
+
+export function autoCategorizeCatalogItems(catalog: CatalogItem[]): {
+  nextCatalog: CatalogItem[];
+  changedItems: CatalogItem[];
+  movedCount: number;
+  priceUpdatedCount: number;
+} {
+  const changedItems: CatalogItem[] = [];
+  let movedCount = 0;
+  let priceUpdatedCount = 0;
+
+  const nextCatalog = catalog.map((item) => {
+    const master = MASTER_ENTRY_MAP.get(item.id);
+    if (master) {
+      const needsCategoryFix =
+        item.category !== master.category || item.masterSection !== master.masterSection;
+      const needsPriceFix =
+        !Number.isFinite(item.cost) ||
+        item.cost <= 0 ||
+        item.directRetail === undefined ||
+        item.directMinFloor === undefined ||
+        item.resellerBuy1_9 === undefined ||
+        item.resellerBuy10_50 === undefined ||
+        item.resellerBuy51Plus === undefined ||
+        item.resellerMinFloor === undefined ||
+        item.mandatoryMsrp === undefined;
+
+      if (!needsCategoryFix && !needsPriceFix) return item;
+
+      const updated: CatalogItem = {
+        ...item,
+        category: master.category,
+        masterSection: master.masterSection,
+        blankCost:
+          typeof item.blankCost === 'number' && Number.isFinite(item.blankCost) && item.blankCost > 0
+            ? item.blankCost
+            : master.blankCost,
+        cost: Number.isFinite(item.cost) && item.cost > 0 ? item.cost : master.totalUnitCost,
+        directRetail: item.directRetail ?? master.directRetail,
+        directMinFloor: item.directMinFloor ?? master.directMinFloor,
+        resellerBuy1_9: item.resellerBuy1_9 ?? master.resellerBuy1_9,
+        resellerBuy10_50: item.resellerBuy10_50 ?? master.resellerBuy10_50,
+        resellerBuy51Plus: item.resellerBuy51Plus ?? master.resellerBuy51Plus,
+        resellerMinFloor: item.resellerMinFloor ?? master.resellerMinFloor,
+        mandatoryMsrp: item.mandatoryMsrp ?? master.mandatoryMsrp,
+      };
+      if (needsCategoryFix) movedCount += 1;
+      if (needsPriceFix) priceUpdatedCount += 1;
+      changedItems.push(updated);
+      return updated;
+    }
+
+    const inferred = inferItemPlacement(item.name);
+    if (inferred.category === 'Custom') return item;
+
+    const needsSection = !item.masterSection;
+    const needsCategory =
+      item.category === 'Custom' ||
+      (item.masterSection === 'accessories_textiles' &&
+        inferred.category === 'Desk & Gifts' &&
+        item.category !== 'Desk & Gifts');
+
+    if (!needsSection && !needsCategory) return item;
+
+    const updated: CatalogItem = {
+      ...item,
+      masterSection: item.masterSection ?? inferred.masterSection,
+      category: needsCategory ? inferred.category : item.category,
+    };
+    movedCount += 1;
+    changedItems.push(updated);
+    return updated;
+  });
+
+  return { nextCatalog, changedItems, movedCount, priceUpdatedCount };
 }
 
 export function downloadMasterTemplateCsv(): void {

@@ -74,7 +74,7 @@ export interface MasterCatalogEntry {
 }
 
 export const MASTER_CATALOG_ENTRIES: MasterCatalogEntry[] = [
-  // 1. CERAMIC MUGS & DRINKWARE (18 items)
+  // 1. CERAMIC MUGS & DRINKWARE (19 items)
   {
     id: 'mug-white',
     name: 'White Ceramic Quaff Mug 11oz',
@@ -91,6 +91,23 @@ export const MASTER_CATALOG_ENTRIES: MasterCatalogEntry[] = [
     mandatoryMsrp: 135,
     defaultStock: 72,
     lowStockThreshold: 15,
+  },
+  {
+    id: 'mug-inner',
+    name: 'Inner Color Mug (11oz)',
+    masterSection: 'mugs_drinkware',
+    category: 'Mugs',
+    blankCost: 29,
+    totalUnitCost: 54,
+    directRetail: 90,
+    directMinFloor: 58,
+    resellerBuy1_9: 90,
+    resellerBuy10_50: 80,
+    resellerBuy51Plus: 70,
+    resellerMinFloor: 105,
+    mandatoryMsrp: 125,
+    defaultStock: 36,
+    lowStockThreshold: 10,
   },
   {
     id: 'mug-clear-11',
@@ -382,7 +399,7 @@ export const MASTER_CATALOG_ENTRIES: MasterCatalogEntry[] = [
     lowStockThreshold: 4,
   },
 
-  // 2. APPAREL & CAPS (6 items)
+  // 2. APPAREL & CAPS (8 items)
   {
     id: 'drifit-white',
     name: 'Kanvas DriFit T-shirt White S-XL',
@@ -450,6 +467,40 @@ export const MASTER_CATALOG_ENTRIES: MasterCatalogEntry[] = [
     mandatoryMsrp: 280,
     defaultStock: 20,
     lowStockThreshold: 8,
+  },
+  {
+    id: 'polo-all',
+    name: 'Active Polo All Colors (S–XL)',
+    masterSection: 'apparel_caps',
+    category: 'Apparel',
+    blankCost: 186.5,
+    totalUnitCost: 211.5,
+    directRetail: 320,
+    directMinFloor: 229,
+    resellerBuy1_9: 320,
+    resellerBuy10_50: 300,
+    resellerBuy51Plus: 280,
+    resellerMinFloor: 350,
+    mandatoryMsrp: 390,
+    defaultStock: 30,
+    lowStockThreshold: 10,
+  },
+  {
+    id: 'hoodie-all',
+    name: 'Hoodie Jacket All Colors (S–XL)',
+    masterSection: 'apparel_caps',
+    category: 'Apparel',
+    blankCost: 382.5,
+    totalUnitCost: 407.5,
+    directRetail: 615,
+    directMinFloor: 440,
+    resellerBuy1_9: 615,
+    resellerBuy10_50: 575,
+    resellerBuy51Plus: 540,
+    resellerMinFloor: 680,
+    mandatoryMsrp: 750,
+    defaultStock: 15,
+    lowStockThreshold: 5,
   },
   {
     id: 'cap-mesh',
