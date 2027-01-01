@@ -151,47 +151,98 @@ export function inferItemPlacement(name: string): InferredPlacement {
     );
 
   // 5. Glass, Crystal & Plaques
-  if (/\b(crystal|plaque|glass clock|glass frame|ty-\d+|bl-\d+|acrylic award)\b/i.test(lower)) {
-    if (/\bkeychain\b/i.test(lower)) {
+  if (/\b(crystal|plaques?|glass clocks?|glass frames?|ty-\d+|bl-\d+|acrylic awards?)\b/i.test(lower)) {
+    if (/\bkeychains?\b/i.test(lower)) {
       return { masterSection: 'glass_plaques', category: 'Desk & Gifts', isLikelySupply };
     }
     return { masterSection: 'glass_plaques', category: 'Awards & Decor', isLikelySupply };
   }
 
-  // 4. Cardboard, Ceramics, Metal, Awards & Puzzles
-  if (/\bpuzzle|jigsaw\b/i.test(lower)) {
+  // Coasters, cup holders, mug holders, and button pins belong in Desk & Gifts (before mug check)
+  if (/\b(coasters?|cup holders?|mug holders?|button pins?)\b/i.test(lower)) {
+    return { masterSection: 'accessories_textiles', category: 'Desk & Gifts', isLikelySupply };
+  }
+
+  // Puzzles belong in Cardboard/Ceramics/Metal section under Desk & Gifts
+  if (/\b(puzzles?|jigsaws?)\b/i.test(lower)) {
     return { masterSection: 'cardboard_ceramics_metal', category: 'Desk & Gifts', isLikelySupply };
   }
+
+  // 1. Mugs & Drinkware (checked before glitterized so "Magic Mug ... (Glitterized)" stays in Mugs)
+  const isTrophyOrAward = /\b(troph(?:y|ies)|awards?)\b/i.test(lower);
   if (
-    /\b(rock photo|sh-\d+|coated plate|ceramic plate|plate \d+|metal sheet|aluminum sheet|glitterized|l34|medal|pin badge|badge|slate|tile|award|frame 20)\b/i.test(
+    /\b(mugs?|tumblers?|jugs?|flasks?|straw cups?|beer mugs?|magic mugs?|sippers?|water bottles?|glassware)\b/i.test(
+      lower
+    ) ||
+    (!isTrophyOrAward && /\bcups?\b/i.test(lower))
+  ) {
+    return { masterSection: 'mugs_drinkware', category: 'Mugs', isLikelySupply };
+  }
+
+  // 4. Cardboard, Ceramics, Metal & Awards
+  if (
+    /\b(rock photos?|sh-\d+|coated plates?|ceramic plates?|plates?\s*\d+|metal sheets?|aluminum sheets?|glitterized|l34|medals?|pin badges?|badges?|slates?|tiles?|awards?|troph(?:y|ies)|frame\s*20)\b/i.test(
       lower
     )
   ) {
     return { masterSection: 'cardboard_ceramics_metal', category: 'Awards & Decor', isLikelySupply };
   }
 
-  // 1. Mugs & Drinkware
-  if (/\b(mug|tumbler|jug|flask|straw cup|beer mug|magic mug|frosted|sipper|water bottle|glassware|cup)\b/i.test(lower)) {
-    return { masterSection: 'mugs_drinkware', category: 'Mugs', isLikelySupply };
-  }
-
   // 2. Apparel & Caps
-  if (/\b(cap|hat|trucker|visor|beanie)\b/i.test(lower)) {
+  if (/\b(caps?|hats?|truckers?|visors?|beanies?)\b/i.test(lower)) {
     return { masterSection: 'apparel_caps', category: 'Textile & Caps', isLikelySupply };
   }
-  if (/\b(shirt|t-shirt|tshirt|drifit|dri-fit|polo|hoodie|jacket|jersey|singlet|sando|sweater|apparel)\b/i.test(lower)) {
+  if (
+    /\b(t-?shirts?|shirts?|drifits?|dri-fits?|polos?|hoodies?|jackets?|jerseys?|singlets?|sandos?|sweaters?|apparel|uniforms?|shorts?|pants)\b/i.test(
+      lower
+    )
+  ) {
     return { masterSection: 'apparel_caps', category: 'Apparel', isLikelySupply };
   }
 
   // 3. Accessories & Textiles
-  if (/\b(towel|fan|foldable fan|tote|bag|pouch|lanyard|pillow|apron|canvas|sock|handkerchief|fabric|textile|umbrella)\b/i.test(lower)) {
+  if (
+    /\b(towels?|foldable fans?|fans?|totes?|bags?|pouches?|lanyards?|pillows?|aprons?|canvases?|canvas|socks?|handkerchiefs?|fabrics?|textiles?|umbrellas?|drawstrings?)\b/i.test(
+      lower
+    )
+  ) {
     return { masterSection: 'accessories_textiles', category: 'Textile & Caps', isLikelySupply };
   }
-  if (/\b(mouse ?pad|gaming pad|ref magnet|magnet|keychain|coaster|pen|notebook|desk|gift|badge reel|id lace)\b/i.test(lower)) {
+  if (
+    /\b(mouse ?pads?|gaming (?:mouse ?)?pads?|ref magnets?|magnets?|keychains?|pens?|notebooks?|desk|gifts?|badge reels?|id laces?|stickers?|decals?|bookmarks?|phone cases?|wallets?)\b/i.test(
+      lower
+    )
+  ) {
     return { masterSection: 'accessories_textiles', category: 'Desk & Gifts', isLikelySupply };
   }
 
-  return { masterSection: 'mugs_drinkware', category: 'Custom', isLikelySupply };
+  return { masterSection: 'accessories_textiles', category: 'Custom', isLikelySupply };
+}
+
+export function getCorrectPlacementForMugItem(
+  item: CatalogItem
+): { masterSection: MasterSectionId; category: ProductCategory } | null {
+  const isInMugs = item.category === 'Mugs' || item.masterSection === 'mugs_drinkware';
+  if (!isInMugs) return null;
+
+  const master = MASTER_ENTRY_MAP.get(item.id);
+  if (master) {
+    if (master.masterSection !== 'mugs_drinkware' || master.category !== 'Mugs') {
+      if (item.masterSection !== master.masterSection || item.category !== master.category) {
+        return { masterSection: master.masterSection, category: master.category };
+      }
+    }
+    return null;
+  }
+
+  const inferred = inferItemPlacement(item.name);
+  if (inferred.category === 'Custom' || inferred.isLikelySupply) return null;
+  if (inferred.masterSection !== 'mugs_drinkware' || inferred.category !== 'Mugs') {
+    if (item.masterSection !== inferred.masterSection || item.category !== inferred.category) {
+      return { masterSection: inferred.masterSection, category: inferred.category };
+    }
+  }
+  return null;
 }
 
 function normalizeHeader(raw: unknown): string {
@@ -241,14 +292,14 @@ function resolveSectionId(raw: unknown): MasterSectionId | undefined {
   if (/cardboard|ceramic|metal|plate|award|decor|tile|slate|aluminum|alum/.test(lower)) {
     return 'cardboard_ceramics_metal';
   }
-  if (/mug|drinkware|tumbler|flask|bottle|coaster|glassware|cup/.test(lower)) {
+  if (/coaster|textile|bag|tote|pouch|pillow|towel|lanyard|mousepad|accessor|apron|canvas/.test(lower)) {
+    return 'accessories_textiles';
+  }
+  if (/mug|drinkware|tumbler|flask|bottle|glassware|cup/.test(lower)) {
     return 'mugs_drinkware';
   }
   if (/apparel|shirt|jersey|hoodie|jacket|polo|cap|hat|wear/.test(lower)) {
     return 'apparel_caps';
-  }
-  if (/textile|bag|tote|pouch|pillow|towel|lanyard|mousepad|accessor|apron|canvas/.test(lower)) {
-    return 'accessories_textiles';
   }
   return undefined;
 }
@@ -888,6 +939,18 @@ export function autoCategorizeCatalogItems(catalog: CatalogItem[]): {
       };
       if (needsCategoryFix) movedCount += 1;
       if (needsPriceFix) priceUpdatedCount += 1;
+      changedItems.push(updated);
+      return updated;
+    }
+
+    const mugFix = getCorrectPlacementForMugItem(item);
+    if (mugFix) {
+      const updated: CatalogItem = {
+        ...item,
+        masterSection: mugFix.masterSection,
+        category: mugFix.category,
+      };
+      movedCount += 1;
       changedItems.push(updated);
       return updated;
     }

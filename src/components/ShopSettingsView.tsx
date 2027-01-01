@@ -476,7 +476,6 @@ export const ShopSettingsView: React.FC<ShopSettingsViewProps> = ({
               <span>Restore Backup</span>
             </button>
 
-            <PWAInstallButton variant="panel" />
             <input
               ref={backupInputRef}
               type="file"
@@ -489,6 +488,27 @@ export const ShopSettingsView: React.FC<ShopSettingsViewProps> = ({
           {backupNotice && (
             <p className="mt-2.5 text-xs font-medium text-blue-700">{backupNotice}</p>
           )}
+        </section>
+
+        <section className="rounded-xl border border-blue-200 bg-blue-50/40 p-5">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <img
+                src="/pwa-192x192.png"
+                alt="Press & Pixel Cebu app icon"
+                className="h-12 w-12 shrink-0 rounded-xl border border-slate-200 bg-white object-cover shadow-2xs"
+              />
+              <div>
+                <h2 className="text-base font-bold text-slate-900">
+                  Download &amp; Install App (Offline Ready)
+                </h2>
+                <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
+                  Install Press &amp; Pixel Cebu on Android, iPhone/iPad, Windows, or Mac. Opens in its own app window with quick shortcuts and works even without internet.
+                </p>
+              </div>
+            </div>
+            <PWAInstallButton variant="panel" />
+          </div>
         </section>
 
         {/* Cloud Account, Google Drive, Google Sheets & Google Calendar */}

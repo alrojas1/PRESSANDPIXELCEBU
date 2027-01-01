@@ -22,7 +22,7 @@ import {
 } from './data/defaultCatalog';
 import { createStarterSupplies, getSupplyTotalUnits } from './data/supplyPresets';
 import { MASTER_CATALOG_ENTRIES, MASTER_ENTRY_MAP, masterEntryToCatalogItem } from './data/masterPricingData';
-import { autoCategorizeCatalogItems } from './utils/masterImport';
+import { autoCategorizeCatalogItems, getCorrectPlacementForMugItem } from './utils/masterImport';
 import {
   formatGoogleAuthError,
   getAccessToken,
@@ -312,14 +312,18 @@ function normalizeCatalogItems(rawList: CatalogItem[]): CatalogItem[] {
       Boolean(master && master.totalUnitCost > 0) &&
       (typeof item.cost !== 'number' || !Number.isFinite(item.cost) || item.cost <= 0);
 
-    if (isLegacyBrokenFloorDefault || isLegacyGamingPadDefault || isZeroMasterCost) {
+    const mugFix = getCorrectPlacementForMugItem(item);
+    if (isLegacyBrokenFloorDefault || isLegacyGamingPadDefault || isZeroMasterCost || mugFix) {
       queuePendingCatalogSyncId(item.id);
     }
 
     return {
       ...item,
       priceTiers: master ? undefined : fallback?.priceTiers ?? item.priceTiers,
-      masterSection: item.masterSection ?? master?.masterSection ?? fallback?.masterSection,
+      category: mugFix ? mugFix.category : item.category,
+      masterSection: mugFix
+        ? mugFix.masterSection
+        : item.masterSection ?? master?.masterSection ?? fallback?.masterSection,
       cost: isZeroMasterCost && master
         ? master.totalUnitCost
         : typeof item.cost === 'number' && Number.isFinite(item.cost)
@@ -485,11 +489,17 @@ export default function App() {
     return s;
   });
 
-  const [activeTab, setActiveTab] = useState<ActiveTab>(() =>
-    savedSession?.activeTab && VALID_TABS.includes(savedSession.activeTab)
+  const [activeTab, setActiveTab] = useState<ActiveTab>(() => {
+    if (typeof window !== 'undefined') {
+      const paramTab = new URLSearchParams(window.location.search).get('tab') as ActiveTab | null;
+      if (paramTab && VALID_TABS.includes(paramTab)) {
+        return paramTab;
+      }
+    }
+    return savedSession?.activeTab && VALID_TABS.includes(savedSession.activeTab)
       ? savedSession.activeTab
-      : 'calculator'
-  );
+      : 'calculator';
+  });
 
   const [editingOrderId, setEditingOrderId] = useState<string | null>(() => {
     if (typeof savedSession?.editingOrderId !== 'string') return null;
@@ -1248,30 +1258,42 @@ export default function App() {
                 Boolean(master && master.totalUnitCost > 0) &&
                 ov.cost !== undefined &&
                 (typeof ov.cost !== 'number' || !Number.isFinite(ov.cost) || ov.cost <= 0);
-              if (isCloudLegacyRate || isCloudZeroMasterCost) {
-                queuePendingCatalogSyncId(item.id);
+              const nextItem: CatalogItem =
+                isCloudLegacyRate || isCloudZeroMasterCost
+                  ? {
+                      ...item,
+                      ...ov,
+                      directRetail:
+                        isCloudLegacyRate && master
+                          ? master.directRetail
+                          : ov.directRetail ?? item.directRetail,
+                      cost:
+                        isCloudZeroMasterCost && master
+                          ? master.totalUnitCost
+                          : ov.cost ?? item.cost,
+                      blankCost:
+                        typeof ov.blankCost === 'number' && ov.blankCost > 0
+                          ? ov.blankCost
+                          : item.blankCost,
+                    }
+                  : { ...item, ...ov };
+              const mugFix = getCorrectPlacementForMugItem(nextItem);
+              if (mugFix) {
+                queuePendingCatalogSyncId(nextItem.id);
                 return {
-                  ...item,
-                  ...ov,
-                  directRetail:
-                    isCloudLegacyRate && master
-                      ? master.directRetail
-                      : ov.directRetail ?? item.directRetail,
-                  cost:
-                    isCloudZeroMasterCost && master
-                      ? master.totalUnitCost
-                      : ov.cost ?? item.cost,
-                  blankCost:
-                    typeof ov.blankCost === 'number' && ov.blankCost > 0
-                      ? ov.blankCost
-                      : item.blankCost,
+                  ...nextItem,
+                  category: mugFix.category,
+                  masterSection: mugFix.masterSection,
                 };
               }
-              return { ...item, ...ov };
+              if (isCloudLegacyRate || isCloudZeroMasterCost) {
+                queuePendingCatalogSyncId(item.id);
+              }
+              return nextItem;
             });
           for (const ov of cloudOverrides) {
             if (ov.id && !deletedCatalogSet.has(ov.id) && !seen.has(ov.id) && ov.name) {
-              merged.unshift({
+              const incoming: CatalogItem = {
                 id: ov.id,
                 name: ov.name,
                 category: (ov.category as CatalogItem['category']) || 'Custom',
@@ -1292,7 +1314,14 @@ export default function App() {
                 resellerBuy51Plus: ov.resellerBuy51Plus,
                 resellerMinFloor: ov.resellerMinFloor,
                 mandatoryMsrp: ov.mandatoryMsrp,
-              });
+              };
+              const mugFix = getCorrectPlacementForMugItem(incoming);
+              if (mugFix) {
+                queuePendingCatalogSyncId(incoming.id);
+                incoming.category = mugFix.category;
+                incoming.masterSection = mugFix.masterSection;
+              }
+              merged.unshift(incoming);
             }
           }
           return merged;

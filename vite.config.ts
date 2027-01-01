@@ -12,7 +12,12 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['apple-touch-icon.png'],
+        includeAssets: [
+          'apple-touch-icon.png',
+          'pwa-192x192.png',
+          'pwa-512x512.png',
+          'pwa-maskable-512x512.png',
+        ],
         manifest: {
           id: '/',
           name: 'Press & Pixel Cebu',
@@ -22,6 +27,8 @@ export default defineConfig(() => {
           theme_color: '#0f172a',
           background_color: '#f8fafc',
           display: 'standalone',
+          orientation: 'any',
+          categories: ['business', 'productivity', 'utilities'],
           start_url: '/',
           scope: '/',
           icons: [
@@ -42,6 +49,32 @@ export default defineConfig(() => {
               sizes: '512x512',
               type: 'image/png',
               purpose: 'maskable',
+            },
+          ],
+          shortcuts: [
+            {
+              name: 'Quote Calculator',
+              short_name: 'Quote',
+              url: '/?tab=calculator',
+              icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+            },
+            {
+              name: 'Invoice Preview',
+              short_name: 'Invoice',
+              url: '/?tab=invoice',
+              icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+            },
+            {
+              name: 'Order Tracker',
+              short_name: 'Orders',
+              url: '/?tab=orders',
+              icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+            },
+            {
+              name: 'Inventory',
+              short_name: 'Inventory',
+              url: '/?tab=inventory',
+              icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
             },
           ],
         },
@@ -85,7 +118,8 @@ export default defineConfig(() => {
           ],
         },
         devOptions: {
-          enabled: false,
+          enabled: true,
+          type: 'module',
         },
       }),
       // Copies src/assets into dist/ so root-relative URLs like

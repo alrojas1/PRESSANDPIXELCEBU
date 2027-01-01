@@ -45,7 +45,7 @@ export const MasterImportModal: React.FC<MasterImportModalProps> = ({
     updateExisting: true,
     preserveBlankFields: true,
     autoCategorize: true,
-    defaultSection: 'mugs_drinkware',
+    defaultSection: 'accessories_textiles',
   });
 
   const plan = useMemo(() => {
