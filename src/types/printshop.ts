@@ -166,6 +166,7 @@ export type ActiveTab =
   | 'inventory'
   | 'supplies'
   | 'master'
+  | 'budget'
   | 'settings';
 
 export type SupplyCategory =
@@ -246,3 +247,31 @@ export interface OrderDetailsPatch {
   status: OrderStatus;
 }
 
+export type ExpenseCategory =
+  | 'Blank Stock'
+  | 'Supplies & Paper'
+  | 'Printer Ink'
+  | 'Packaging & Boxes'
+  | 'Utilities & Rent'
+  | 'Delivery & Shipping'
+  | 'Equipment & Maintenance'
+  | 'Owner Salary'
+  | 'Marketing & Misc';
+
+export type ExpensePaymentMethod = 'GCash' | 'Maya' | 'Cash' | 'Bank Transfer';
+
+export type SalaryCadence = 'weekly' | 'semi_monthly' | 'monthly';
+
+export interface ExpenseItem {
+  id: string;
+  date: string;
+  receiptRef: string;
+  description: string;
+  category: ExpenseCategory;
+  paymentMethod: ExpensePaymentMethod;
+  amount: number;
+  supplier: string;
+  notes: string;
+  createdAt: string;
+  updatedAt: string;
+}

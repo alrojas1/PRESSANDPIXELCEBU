@@ -720,22 +720,22 @@ export const InvoiceView: React.FC<InvoiceViewProps> = ({
 
       {/* Printable Invoice Sheet */}
       <article className="print-only-sheet relative overflow-hidden mx-auto max-w-[820px] rounded-xl border border-slate-300 bg-white p-5 shadow-xs sm:p-8 md:p-10 print:max-w-none print:w-full print:overflow-visible print:rounded-none print:border-0 print:p-0 print:shadow-none">
-        <header className="print-avoid-break relative z-10 space-y-3 print:space-y-2.5 print:[print-color-adjust:exact]">
+        <header className="print-avoid-break relative z-10 space-y-3 print:space-y-1.5 print:[print-color-adjust:exact]">
           {/* First Section (Topmost): Wide Official Press & Pixel Banner with Motto */}
-          <div className="w-full overflow-hidden rounded-xl border border-slate-900/15 bg-[#080d2e] shadow-xs print:shadow-none">
+          <div className="w-full overflow-hidden rounded-xl border border-slate-900/15 bg-[#080d2e] shadow-xs print:rounded-lg print:shadow-none">
             <img
               src={shop.customBannerDataUrl || OFFICIAL_BANNER_URL}
               alt={`${shop.businessName} ${shop.subBrand} — ${shop.tagline}`}
               referrerPolicy="no-referrer"
-              className="block h-auto w-full object-contain"
+              className="block h-auto w-full object-contain print:mx-auto print:max-h-[34mm]"
             />
           </div>
 
           {/* Second Section: Two Dark Rounded Cards Side-by-Side (Parallel) */}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1.52fr_1fr] sm:items-stretch print:grid-cols-[1.52fr_1fr] print:items-stretch print:gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1.52fr_1fr] sm:items-stretch print:grid-cols-[1.52fr_1fr] print:items-stretch print:gap-2">
             {/* Left Card: Official White Logo Box + Company Information */}
-            <div className="flex min-w-0 items-center gap-3 rounded-xl bg-[#0b1224] p-3.5 text-white shadow-xs md:gap-3.5 md:p-4 print:gap-3.5 print:p-4">
-              <div className="flex h-[74px] w-[74px] shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white p-1.5 md:h-[86px] md:w-[86px] print:h-[84px] print:w-[84px]">
+            <div className="flex min-w-0 items-center gap-3 rounded-xl bg-[#0b1224] p-3.5 text-white shadow-xs md:gap-3.5 md:p-4 print:rounded-lg print:gap-2.5 print:p-2.5">
+              <div className="flex h-[74px] w-[74px] shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white p-1.5 md:h-[86px] md:w-[86px] print:h-[62px] print:w-[62px] print:p-1">
                 <img
                   src={shop.customLogoDataUrl || OFFICIAL_WATERMARK_LOGO_URL}
                   alt={`${shop.businessName} ${shop.subBrand} logo`}
@@ -744,14 +744,14 @@ export const InvoiceView: React.FC<InvoiceViewProps> = ({
                 />
               </div>
 
-              <div className="min-w-0 flex-1 space-y-0.5 text-left">
-                <h1 className="font-display break-words text-[15px] font-extrabold tracking-wide text-white leading-tight md:text-[17px] print:text-[17px]">
+              <div className="min-w-0 flex-1 space-y-0.5 text-left print:space-y-0">
+                <h1 className="font-display break-words text-[15px] font-extrabold tracking-wide text-white leading-tight md:text-[17px] print:text-[13.5px]">
                   {shop.businessName} {shop.subBrand}
                 </h1>
-                <p className="break-words text-[10px] font-extrabold tracking-[0.06em] text-amber-300 uppercase leading-snug md:text-[11px] print:text-[11px]">
+                <p className="break-words text-[10px] font-extrabold tracking-[0.06em] text-amber-300 uppercase leading-snug md:text-[11px] print:text-[8.5px]">
                   {shop.tagline}
                 </p>
-                <div className="space-y-0.5 pt-1 text-[10.5px] font-medium text-slate-100 leading-snug md:text-[12px] print:text-[12px]">
+                <div className="space-y-0.5 pt-1 text-[10.5px] font-medium text-slate-100 leading-snug md:text-[12px] print:pt-0.5 print:space-y-0 print:text-[9.5px] print:leading-tight">
                   <p className="break-words">{shop.address}</p>
                   {shop.phone && <p className="break-words tabular-nums">{shop.phone}</p>}
                   {shop.email && (
@@ -764,19 +764,19 @@ export const InvoiceView: React.FC<InvoiceViewProps> = ({
             </div>
 
             {/* Right Card: Order Summary & Payment Note */}
-            <div className="flex min-w-0 flex-col justify-between rounded-xl bg-[#0b1224] p-3.5 text-white shadow-xs md:p-4 print:p-4">
+            <div className="flex min-w-0 flex-col justify-between rounded-xl bg-[#0b1224] p-3.5 text-white shadow-xs md:p-4 print:rounded-lg print:p-2.5">
               <div>
-                <div className="text-[10.5px] font-extrabold tracking-wider text-amber-300 uppercase md:text-[11.5px] print:text-[11.5px]">
+                <div className="text-[10.5px] font-extrabold tracking-wider text-amber-300 uppercase md:text-[11.5px] print:text-[9px]">
                   {documentType === 'Quotation'
                     ? 'ORDER SUMMARY & PAYMENT NOTE'
                     : 'ACKNOWLEDGEMENT RECEIPT'}
                 </div>
-                <div className="mt-1 font-mono text-lg font-extrabold text-white tabular-nums md:text-xl print:text-xl">
+                <div className="mt-1 font-mono text-lg font-extrabold text-white tabular-nums md:text-xl print:mt-0.5 print:text-[15px]">
                   #{invoiceNumber}
                 </div>
               </div>
 
-              <div className="mt-2.5 space-y-1 border-t border-white/15 pt-2 text-[11px] md:text-xs print:text-xs">
+              <div className="mt-2.5 space-y-1 border-t border-white/15 pt-2 text-[11px] md:text-xs print:mt-1.5 print:space-y-0.5 print:pt-1 print:text-[9.5px]">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-medium text-slate-300">Order Date</span>
                   <span className="font-bold text-white tabular-nums">
@@ -823,28 +823,28 @@ export const InvoiceView: React.FC<InvoiceViewProps> = ({
           </div>
 
           {/* Client & Fulfillment Grid */}
-          <section className="print-avoid-break relative z-10 grid grid-cols-1 gap-4 border-b border-slate-300 py-5 sm:grid-cols-2 print:grid-cols-2">
-          <div className="min-w-0 rounded-lg border border-slate-300 bg-slate-50/80 p-4">
-            <div className="text-xs font-extrabold tracking-wider text-slate-700 uppercase">
+          <section className="print-avoid-break relative z-10 grid grid-cols-1 gap-4 border-b border-slate-300 py-5 sm:grid-cols-2 print:grid-cols-2 print:gap-2.5 print:py-2.5">
+          <div className="min-w-0 rounded-lg border border-slate-300 bg-slate-50/80 p-4 print:p-2.5">
+            <div className="text-xs font-extrabold tracking-wider text-slate-700 uppercase print:text-[9px]">
               Billed To
             </div>
-            <div className="mt-1.5 break-words text-base font-extrabold text-slate-950">
+            <div className="mt-1.5 break-words text-base font-extrabold text-slate-950 print:mt-0.5 print:text-[12px]">
               {customer.name.trim().normalize('NFKD').normalize('NFC') || 'Walk-in / Online Client'}
             </div>
-            <div className="mt-1 break-words text-sm font-semibold text-slate-800">
+            <div className="mt-1 break-words text-sm font-semibold text-slate-800 print:mt-0.5 print:text-[10.5px]">
               <span className="font-bold text-slate-950">Contact:</span>{' '}
               {customer.contact.trim().normalize('NFKD').normalize('NFC') || '—'}
             </div>
           </div>
 
-          <div className="min-w-0 rounded-lg border border-slate-300 bg-slate-50/80 p-4">
-            <div className="text-xs font-extrabold tracking-wider text-slate-700 uppercase">
+          <div className="min-w-0 rounded-lg border border-slate-300 bg-slate-50/80 p-4 print:p-2.5">
+            <div className="text-xs font-extrabold tracking-wider text-slate-700 uppercase print:text-[9px]">
               Order Summary &amp; Fulfillment
             </div>
-            <div className="mt-1.5 break-words text-base font-extrabold text-slate-950">
+            <div className="mt-1.5 break-words text-base font-extrabold text-slate-950 print:mt-0.5 print:text-[12px]">
               {customer.deliveryMethod} · {totals.totalUnits} pcs
             </div>
-            <div className="mt-1 break-words text-sm font-semibold text-slate-800">
+            <div className="mt-1 break-words text-sm font-semibold text-slate-800 print:mt-0.5 print:text-[10.5px]">
               <span className="font-bold text-slate-950">Status:</span>{' '}
               <span
                 className={
@@ -859,7 +859,7 @@ export const InvoiceView: React.FC<InvoiceViewProps> = ({
               </span>
             </div>
             {customer.notes.trim() && (
-              <div className="mt-1 break-words text-sm font-semibold text-slate-800">
+              <div className="mt-1 break-words text-sm font-semibold text-slate-800 print:mt-0.5 print:text-[10.5px]">
                 <span className="font-bold text-slate-950">Notes:</span>{' '}
                 {customer.notes.trim().normalize('NFKD').normalize('NFC')}
               </div>
@@ -868,28 +868,28 @@ export const InvoiceView: React.FC<InvoiceViewProps> = ({
         </section>
 
         {/* Line Items Table */}
-        <section className="relative z-10 py-5">
+        <section className="relative z-10 py-5 print:py-2.5">
           {!hasAnyLine ? (
-            <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50/85 px-4 py-10 text-center text-sm font-semibold text-slate-700">
+            <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50/85 px-4 py-10 text-center text-sm font-semibold text-slate-700 print:py-5 print:text-xs">
               No items selected in quote. Return to the Quote Calculator to add items.
             </div>
           ) : (
             <div className="overflow-x-auto print:overflow-visible">
               <table className="w-full min-w-[460px] border-collapse text-left print:min-w-0">
                 <thead className="print:table-header-group">
-                  <tr className="border-b-2 border-slate-800 bg-slate-100/85 text-xs font-extrabold tracking-wider text-slate-900 uppercase">
-                    <th className="w-[52%] px-3 py-3">Item Description</th>
-                    <th className="w-[10%] px-2 py-3 text-center">Qty</th>
-                    <th className="w-[19%] px-2 py-3 text-right">Unit Price</th>
-                    <th className="w-[19%] px-3 py-3 text-right">Amount</th>
+                  <tr className="border-b-2 border-slate-800 bg-slate-100/85 text-xs font-extrabold tracking-wider text-slate-900 uppercase print:text-[9.5px]">
+                    <th className="w-[52%] px-3 py-3 print:px-2 print:py-1.5">Item Description</th>
+                    <th className="w-[10%] px-2 py-3 text-center print:py-1.5">Qty</th>
+                    <th className="w-[19%] px-2 py-3 text-right print:py-1.5">Unit Price</th>
+                    <th className="w-[19%] px-3 py-3 text-right print:px-2 print:py-1.5">Amount</th>
                   </tr>
                 </thead>
-              <tbody className="divide-y divide-slate-300 text-sm">
+              <tbody className="divide-y divide-slate-300 text-sm print:text-[11px]">
                 {totals.lines.map((line) => (
                   <tr key={line.item.id}>
-                    <td className="px-3 py-3.5">
-                      <div className="text-[15px] font-bold text-slate-950">{line.item.name}</div>
-                      <div className="mt-0.5 text-[13px] font-semibold text-slate-700">
+                    <td className="px-3 py-3.5 print:px-2 print:py-1.5">
+                      <div className="text-[15px] font-bold text-slate-950 print:text-[11.5px] print:leading-tight">{line.item.name}</div>
+                      <div className="mt-0.5 text-[13px] font-semibold text-slate-700 print:mt-0 print:text-[9.5px]">
                         {line.item.category} ·{' '}
                         {line.isManualPrice
                           ? 'Custom Price'
@@ -897,13 +897,13 @@ export const InvoiceView: React.FC<InvoiceViewProps> = ({
                             (line.isBulk ? `Bulk (${pricing.bulkThreshold}+)` : 'Retail')}
                       </div>
                     </td>
-                    <td className="px-2 py-3.5 text-center font-mono text-sm font-bold text-slate-950 tabular-nums">
+                    <td className="px-2 py-3.5 text-center font-mono text-sm font-bold text-slate-950 tabular-nums print:py-1.5 print:text-[11px]">
                       {line.qty}
                     </td>
-                    <td className="px-2 py-3.5 text-right font-mono text-sm font-semibold text-slate-900 tabular-nums">
+                    <td className="px-2 py-3.5 text-right font-mono text-sm font-semibold text-slate-900 tabular-nums print:py-1.5 print:text-[11px]">
                       {formatPHP(line.unitPrice)}
                     </td>
-                    <td className="px-3 py-3.5 text-right font-mono text-[15px] font-bold text-slate-950 tabular-nums">
+                    <td className="px-3 py-3.5 text-right font-mono text-[15px] font-bold text-slate-950 tabular-nums print:px-2 print:py-1.5 print:text-[11.5px]">
                       {formatPHP(line.lineSubtotal)}
                     </td>
                   </tr>
@@ -911,17 +911,17 @@ export const InvoiceView: React.FC<InvoiceViewProps> = ({
 
                 {totals.layoutFee > 0 && (
                   <tr>
-                    <td className="px-3 py-3.5">
-                      <div className="text-[15px] font-bold text-slate-950">Custom Graphic Layout Fee</div>
-                      <div className="mt-0.5 text-[13px] font-semibold text-slate-700">Design &amp; print preparation</div>
+                    <td className="px-3 py-3.5 print:px-2 print:py-1.5">
+                      <div className="text-[15px] font-bold text-slate-950 print:text-[11.5px] print:leading-tight">Custom Graphic Layout Fee</div>
+                      <div className="mt-0.5 text-[13px] font-semibold text-slate-700 print:mt-0 print:text-[9.5px]">Design &amp; print preparation</div>
                     </td>
-                    <td className="px-2 py-3.5 text-center font-mono text-sm font-bold text-slate-950 tabular-nums">
+                    <td className="px-2 py-3.5 text-center font-mono text-sm font-bold text-slate-950 tabular-nums print:py-1.5 print:text-[11px]">
                       1
                     </td>
-                    <td className="px-2 py-3.5 text-right font-mono text-sm font-semibold text-slate-900 tabular-nums">
+                    <td className="px-2 py-3.5 text-right font-mono text-sm font-semibold text-slate-900 tabular-nums print:py-1.5 print:text-[11px]">
                       {formatPHP(totals.layoutFee)}
                     </td>
-                    <td className="px-3 py-3.5 text-right font-mono text-[15px] font-bold text-slate-950 tabular-nums">
+                    <td className="px-3 py-3.5 text-right font-mono text-[15px] font-bold text-slate-950 tabular-nums print:px-2 print:py-1.5 print:text-[11.5px]">
                       {formatPHP(totals.layoutFee)}
                     </td>
                   </tr>
@@ -929,19 +929,19 @@ export const InvoiceView: React.FC<InvoiceViewProps> = ({
 
                 {pricing.rushEnabled && totals.rushFeeAmount > 0 && (
                   <tr>
-                    <td className="px-3 py-3.5">
-                      <div className="text-[15px] font-bold text-orange-900">
+                    <td className="px-3 py-3.5 print:px-2 print:py-1.5">
+                      <div className="text-[15px] font-bold text-orange-900 print:text-[11.5px] print:leading-tight">
                         Rush Order Priority Fee (+{pricing.rushPercent}%)
                       </div>
-                      <div className="mt-0.5 text-[13px] font-semibold text-slate-700">Express turnaround</div>
+                      <div className="mt-0.5 text-[13px] font-semibold text-slate-700 print:mt-0 print:text-[9.5px]">Express turnaround</div>
                     </td>
-                    <td className="px-2 py-3.5 text-center font-mono text-sm font-bold text-slate-950 tabular-nums">
+                    <td className="px-2 py-3.5 text-center font-mono text-sm font-bold text-slate-950 tabular-nums print:py-1.5 print:text-[11px]">
                       1
                     </td>
-                    <td className="px-2 py-3.5 text-right font-mono text-sm font-semibold text-slate-900 tabular-nums">
+                    <td className="px-2 py-3.5 text-right font-mono text-sm font-semibold text-slate-900 tabular-nums print:py-1.5 print:text-[11px]">
                       {formatPHP(totals.rushFeeAmount)}
                     </td>
-                    <td className="px-3 py-3.5 text-right font-mono text-[15px] font-bold text-orange-900 tabular-nums">
+                    <td className="px-3 py-3.5 text-right font-mono text-[15px] font-bold text-orange-900 tabular-nums print:px-2 print:py-1.5 print:text-[11.5px]">
                       {formatPHP(totals.rushFeeAmount)}
                     </td>
                   </tr>
@@ -953,12 +953,12 @@ export const InvoiceView: React.FC<InvoiceViewProps> = ({
         </section>
 
         {/* Payment Details & Totals */}
-        <section className="print-avoid-break relative z-10 grid grid-cols-1 gap-6 border-t-2 border-slate-300 pt-5 sm:grid-cols-2 sm:gap-8 print:grid-cols-2">
-          <div className="min-w-0 space-y-2.5 text-sm text-slate-800">
-            <div className="text-xs font-extrabold tracking-wider text-slate-950 uppercase">
+        <section className="print-avoid-break relative z-10 grid grid-cols-1 gap-6 border-t-2 border-slate-300 pt-5 sm:grid-cols-2 sm:gap-8 print:grid-cols-2 print:gap-4 print:pt-2.5">
+          <div className="min-w-0 space-y-2.5 text-sm text-slate-800 print:space-y-1.5 print:text-[10.5px]">
+            <div className="text-xs font-extrabold tracking-wider text-slate-950 uppercase print:text-[9.5px]">
               Payment Instructions
             </div>
-            <div className="rounded-lg border border-slate-300 bg-slate-50/80 p-4 space-y-1.5">
+            <div className="rounded-lg border border-slate-300 bg-slate-50/80 p-4 space-y-1.5 print:p-2.5 print:space-y-0.5">
               <div>
                 <span className="font-bold text-slate-950">Account Name:</span>{' '}
                 <span className="font-bold text-slate-900">{shop.accountName || '—'}</span>
@@ -972,24 +972,24 @@ export const InvoiceView: React.FC<InvoiceViewProps> = ({
                 <span className="font-mono font-bold text-slate-950">{shop.mayaNumber || '—'}</span>
               </div>
             </div>
-            <p className="text-[13px] font-semibold text-slate-800">{shop.leadTimeNote}</p>
+            <p className="text-[13px] font-semibold text-slate-800 print:text-[9.5px] print:leading-snug">{shop.leadTimeNote}</p>
           </div>
 
-          <div className="space-y-2.5 text-sm">
-            <div className="flex items-center justify-between text-sm font-bold text-slate-800">
+          <div className="space-y-2.5 text-sm print:space-y-1 print:text-[10.5px]">
+            <div className="flex items-center justify-between text-sm font-bold text-slate-800 print:text-[10.5px]">
               <span>Total Units</span>
               <span className="font-mono font-extrabold text-slate-950 tabular-nums">{totals.totalUnits} pcs</span>
             </div>
 
-            <div className="flex items-center justify-between border-y-2 border-slate-950 py-3 text-base font-extrabold text-slate-950">
+            <div className="flex items-center justify-between border-y-2 border-slate-950 py-3 text-base font-extrabold text-slate-950 print:py-1.5 print:text-[12.5px]">
               <span>TOTAL AMOUNT</span>
-              <span className="font-mono text-xl font-extrabold text-blue-800 tabular-nums">
+              <span className="font-mono text-xl font-extrabold text-blue-800 tabular-nums print:text-[15px]">
                 {formatPHP(totals.grandTotal)}
               </span>
             </div>
 
             {!payments.isFullyPaid && (
-              <div className="flex items-center justify-between pt-1 text-sm font-bold text-violet-900">
+              <div className="flex items-center justify-between pt-1 text-sm font-bold text-violet-900 print:pt-0.5 print:text-[10.5px]">
                 <span>{pricing.downpaymentPercent}% Downpayment Required</span>
                 <span className="font-mono font-extrabold tabular-nums">
                   {formatPHP(totals.requiredDownpayment)}
@@ -997,7 +997,7 @@ export const InvoiceView: React.FC<InvoiceViewProps> = ({
               </div>
             )}
 
-            <div className="flex items-center justify-between text-sm font-bold text-slate-800">
+            <div className="flex items-center justify-between text-sm font-bold text-slate-800 print:text-[10.5px]">
               <span>
                 {isPaidInProduction || (payments.downpaymentPaid >= totals.grandTotal && totals.grandTotal > 0)
                   ? 'Full Payment Paid (Advance)'
@@ -1009,7 +1009,7 @@ export const InvoiceView: React.FC<InvoiceViewProps> = ({
             </div>
 
             {(payments.deliveryPaidAmount > 0 || isCompletedOrDelivered) && (
-              <div className="flex items-center justify-between text-sm font-bold text-slate-800">
+              <div className="flex items-center justify-between text-sm font-bold text-slate-800 print:text-[10.5px]">
                 <span>Paid Upon / After Delivery</span>
                 <span className="font-mono font-bold text-slate-950 tabular-nums">
                   {formatPHP(payments.deliveryPaidAmount)}
@@ -1018,7 +1018,7 @@ export const InvoiceView: React.FC<InvoiceViewProps> = ({
             )}
 
             {(payments.totalReceived > 0 || isCompletedOrDelivered) && (
-              <div className="flex items-center justify-between rounded-md border border-emerald-300 bg-emerald-50/90 px-3 py-2 text-sm font-extrabold text-emerald-900">
+              <div className="flex items-center justify-between rounded-md border border-emerald-300 bg-emerald-50/90 px-3 py-2 text-sm font-extrabold text-emerald-900 print:px-2 print:py-1 print:text-[10.5px]">
                 <span>
                   {isCompletedOrDelivered
                     ? 'Total Amount Received (Completed & Delivered)'
@@ -1032,7 +1032,7 @@ export const InvoiceView: React.FC<InvoiceViewProps> = ({
               </div>
             )}
 
-            <div className="flex items-center justify-between border-t-2 border-dashed border-slate-400 pt-2.5 text-base font-extrabold text-slate-950">
+            <div className="flex items-center justify-between border-t-2 border-dashed border-slate-400 pt-2.5 text-base font-extrabold text-slate-950 print:pt-1.5 print:text-[11.5px]">
               <span>
                 {payments.isFullyPaid
                   ? 'Remaining Balance Due (Paid in Full)'
@@ -1050,37 +1050,37 @@ export const InvoiceView: React.FC<InvoiceViewProps> = ({
         {/* Social Media & Studio QR Showcase */}
         <section
           aria-label="Connect & Scan Press and Pixel Cebu Social Pages"
-          className="relative z-10 mt-6 overflow-hidden rounded-xl border border-slate-300 bg-white shadow-xs print:mt-4 print:break-inside-avoid print:[print-color-adjust:exact]"
+          className="relative z-10 mt-6 overflow-hidden rounded-xl border border-slate-300 bg-white shadow-xs print:mt-2.5 print:rounded-lg print:break-inside-avoid print:[print-color-adjust:exact]"
         >
-          <div className="flex flex-col gap-2 bg-[#0b1224] px-4 py-3 text-white sm:flex-row sm:items-center sm:justify-between print:flex-row print:items-center print:justify-between print:px-3.5 print:py-2.5">
-            <div className="min-w-0 space-y-0.5">
-              <div className="flex items-center gap-1.5 text-[10px] font-extrabold tracking-[0.08em] text-amber-300 uppercase">
-                <Sparkles className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+          <div className="flex flex-col gap-2 bg-[#0b1224] px-4 py-3 text-white sm:flex-row sm:items-center sm:justify-between print:flex-row print:items-center print:justify-between print:px-3 print:py-1.5">
+            <div className="min-w-0 space-y-0.5 print:space-y-0">
+              <div className="flex items-center gap-1.5 text-[10px] font-extrabold tracking-[0.08em] text-amber-300 uppercase print:text-[8px]">
+                <Sparkles className="h-3.5 w-3.5 shrink-0 text-amber-300 print:h-2.5 print:w-2.5" />
                 <span>See the Magic Behind Every Print · Scan to Explore</span>
               </div>
-              <h2 className="font-display text-sm font-extrabold tracking-tight text-white sm:text-[15px] print:text-[13.5px]">
+              <h2 className="font-display text-sm font-extrabold tracking-tight text-white sm:text-[15px] print:text-[11px]">
                 Curious how your custom order comes to life?
               </h2>
-              <p className="text-[11px] font-medium text-slate-300 print:text-[10px]">
+              <p className="text-[11px] font-medium text-slate-300 print:hidden">
                 Point your phone camera at any code below for real order showcases, pressing reels, bundle promos &amp; fast artwork chat.
               </p>
             </div>
-            <div className="inline-flex shrink-0 items-center gap-1.5 self-start rounded-md border border-amber-300/35 bg-white/10 px-2.5 py-1.5 text-[10px] font-extrabold tracking-wider text-amber-200 uppercase sm:self-center">
-              <QrCode className="h-3.5 w-3.5 text-amber-300" />
+            <div className="inline-flex shrink-0 items-center gap-1.5 self-start rounded-md border border-amber-300/35 bg-white/10 px-2.5 py-1.5 text-[10px] font-extrabold tracking-wider text-amber-200 uppercase sm:self-center print:px-2 print:py-1 print:text-[8px]">
+              <QrCode className="h-3.5 w-3.5 text-amber-300 print:h-2.5 print:w-2.5" />
               <span>Scan Any Tile</span>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 bg-slate-50/90 p-3.5 sm:grid-cols-3 sm:p-4 print:grid-cols-3 print:gap-2.5 print:p-3">
+          <div className="grid grid-cols-1 gap-3 bg-slate-50/90 p-3.5 sm:grid-cols-3 sm:p-4 print:grid-cols-3 print:gap-2 print:p-2">
             {/* Tile 1: Official Studio Hub */}
-            <div className="flex flex-col overflow-hidden rounded-lg border border-slate-200 bg-white shadow-2xs">
-              <div className="h-1.5 w-full bg-gradient-to-r from-cyan-500 via-blue-600 to-fuchsia-600" />
-              <div className="flex flex-1 flex-col items-center p-3 text-center print:p-2.5">
-                <div className="flex items-center gap-1 text-[10px] font-extrabold tracking-wider text-blue-700 uppercase">
-                  <Globe className="h-3 w-3 shrink-0" />
+            <div className="flex flex-col overflow-hidden rounded-lg border border-slate-200 bg-white shadow-2xs print:rounded-md">
+              <div className="h-1.5 w-full bg-gradient-to-r from-cyan-500 via-blue-600 to-fuchsia-600 print:h-1" />
+              <div className="flex flex-1 flex-col items-center p-3 text-center print:p-1.5">
+                <div className="flex items-center gap-1 text-[10px] font-extrabold tracking-wider text-blue-700 uppercase print:text-[8px]">
+                  <Globe className="h-3 w-3 shrink-0 print:h-2.5 print:w-2.5" />
                   <span>01 · Studio Hub</span>
                 </div>
-                <div className="mt-2 aspect-square w-36 overflow-hidden rounded-lg border border-slate-200 bg-white p-1.5 shadow-2xs sm:w-32 md:w-36 print:w-[104px]">
+                <div className="mt-2 aspect-square w-36 overflow-hidden rounded-lg border border-slate-200 bg-white p-1.5 shadow-2xs sm:w-32 md:w-36 print:mt-1 print:w-[68px] print:rounded print:p-0.5">
                   <img
                     src={QR_STUDIO_HUB_URL}
                     alt="Press and Pixel Cebu Studio Hub QR Code"
@@ -1088,24 +1088,24 @@ export const InvoiceView: React.FC<InvoiceViewProps> = ({
                     className="h-full w-full object-contain"
                   />
                 </div>
-                <div className="mt-2 text-xs font-extrabold text-slate-950 print:text-[11px]">
+                <div className="mt-2 text-xs font-extrabold text-slate-950 print:mt-1 print:text-[9.5px]">
                   Press &amp; Pixel Page
                 </div>
-                <p className="mt-0.5 text-[11px] font-medium leading-snug text-slate-600 print:text-[9.5px]">
+                <p className="mt-0.5 text-[11px] font-medium leading-snug text-slate-600 print:mt-0 print:text-[8px] print:leading-tight">
                   Browse finished prints, merch packages &amp; seasonal promos.
                 </p>
               </div>
             </div>
 
             {/* Tile 2: Instagram */}
-            <div className="flex flex-col overflow-hidden rounded-lg border border-slate-200 bg-white shadow-2xs">
-              <div className="h-1.5 w-full bg-gradient-to-r from-amber-500 via-rose-500 to-purple-600" />
-              <div className="flex flex-1 flex-col items-center p-3 text-center print:p-2.5">
-                <div className="flex items-center gap-1 text-[10px] font-extrabold tracking-wider text-rose-600 uppercase">
-                  <Instagram className="h-3 w-3 shrink-0" />
+            <div className="flex flex-col overflow-hidden rounded-lg border border-slate-200 bg-white shadow-2xs print:rounded-md">
+              <div className="h-1.5 w-full bg-gradient-to-r from-amber-500 via-rose-500 to-purple-600 print:h-1" />
+              <div className="flex flex-1 flex-col items-center p-3 text-center print:p-1.5">
+                <div className="flex items-center gap-1 text-[10px] font-extrabold tracking-wider text-rose-600 uppercase print:text-[8px]">
+                  <Instagram className="h-3 w-3 shrink-0 print:h-2.5 print:w-2.5" />
                   <span>02 · Instagram</span>
                 </div>
-                <div className="mt-2 aspect-square w-36 overflow-hidden rounded-lg border border-rose-200 bg-white p-1.5 shadow-2xs sm:w-32 md:w-36 print:w-[104px]">
+                <div className="mt-2 aspect-square w-36 overflow-hidden rounded-lg border border-rose-200 bg-white p-1.5 shadow-2xs sm:w-32 md:w-36 print:mt-1 print:w-[68px] print:rounded print:p-0.5">
                   <img
                     src={QR_INSTAGRAM_URL}
                     alt="Press and Pixel Cebu Instagram QR Code (@press.pixelcebu)"
@@ -1113,24 +1113,24 @@ export const InvoiceView: React.FC<InvoiceViewProps> = ({
                     className="h-full w-full object-contain"
                   />
                 </div>
-                <div className="mt-2 text-xs font-extrabold text-slate-950 print:text-[11px]">
+                <div className="mt-2 text-xs font-extrabold text-slate-950 print:mt-1 print:text-[9.5px]">
                   @press.pixelcebu
                 </div>
-                <p className="mt-0.5 text-[11px] font-medium leading-snug text-slate-600 print:text-[9.5px]">
+                <p className="mt-0.5 text-[11px] font-medium leading-snug text-slate-600 print:mt-0 print:text-[8px] print:leading-tight">
                   Watch pressing reels, color tests &amp; custom gift ideas.
                 </p>
               </div>
             </div>
 
             {/* Tile 3: Messenger */}
-            <div className="flex flex-col overflow-hidden rounded-lg border border-slate-200 bg-white shadow-2xs">
-              <div className="h-1.5 w-full bg-gradient-to-r from-blue-600 via-sky-500 to-indigo-600" />
-              <div className="flex flex-1 flex-col items-center p-3 text-center print:p-2.5">
-                <div className="flex items-center gap-1 text-[10px] font-extrabold tracking-wider text-sky-700 uppercase">
-                  <MessageCircle className="h-3 w-3 shrink-0" />
+            <div className="flex flex-col overflow-hidden rounded-lg border border-slate-200 bg-white shadow-2xs print:rounded-md">
+              <div className="h-1.5 w-full bg-gradient-to-r from-blue-600 via-sky-500 to-indigo-600 print:h-1" />
+              <div className="flex flex-1 flex-col items-center p-3 text-center print:p-1.5">
+                <div className="flex items-center gap-1 text-[10px] font-extrabold tracking-wider text-sky-700 uppercase print:text-[8px]">
+                  <MessageCircle className="h-3 w-3 shrink-0 print:h-2.5 print:w-2.5" />
                   <span>03 · Messenger</span>
                 </div>
-                <div className="mt-2 aspect-square w-36 overflow-hidden rounded-lg border border-slate-900/20 bg-black p-1 shadow-2xs sm:w-32 md:w-36 print:w-[104px]">
+                <div className="mt-2 aspect-square w-36 overflow-hidden rounded-lg border border-slate-900/20 bg-black p-1 shadow-2xs sm:w-32 md:w-36 print:mt-1 print:w-[68px] print:rounded print:p-0.5">
                   <img
                     src={QR_MESSENGER_URL}
                     alt="Press and Pixels Messenger QR Code (@PressPixelCebu)"
@@ -1138,26 +1138,26 @@ export const InvoiceView: React.FC<InvoiceViewProps> = ({
                     className="h-full w-full object-cover object-bottom"
                   />
                 </div>
-                <div className="mt-2 text-xs font-extrabold text-slate-950 print:text-[11px]">
+                <div className="mt-2 text-xs font-extrabold text-slate-950 print:mt-1 print:text-[9.5px]">
                   @PressPixelCebu
                 </div>
-                <p className="mt-0.5 text-[11px] font-medium leading-snug text-slate-600 print:text-[9.5px]">
+                <p className="mt-0.5 text-[11px] font-medium leading-snug text-slate-600 print:mt-0 print:text-[8px] print:leading-tight">
                   Send designs directly, check rush slots &amp; track pickups.
                 </p>
               </div>
             </div>
           </div>
 
-          <div className="border-t border-slate-200 bg-slate-100/80 px-4 py-2 text-center text-[11px] font-semibold text-slate-700 print:py-1.5 print:text-[9.5px]">
+          <div className="border-t border-slate-200 bg-slate-100/80 px-4 py-2 text-center text-[11px] font-semibold text-slate-700 print:py-1 print:text-[8.5px]">
             Tag <span className="font-extrabold text-slate-950">@press.pixelcebu</span> when you unbox your prints — we love featuring our clients&apos; creations!
           </div>
         </section>
 
-        <footer className="print-avoid-break relative z-10 mt-8 border-t border-slate-300 pt-4 text-center space-y-1 print:mt-5 print:pt-3">
-          <div className="text-sm font-bold text-slate-900">
+        <footer className="print-avoid-break relative z-10 mt-8 border-t border-slate-300 pt-4 text-center space-y-1 print:mt-2.5 print:pt-2 print:space-y-0.5">
+          <div className="text-sm font-bold text-slate-900 print:text-[10.5px]">
             Thank you for supporting {shop.businessName} {shop.subBrand}!
           </div>
-          <div className="text-xs font-semibold text-slate-700">
+          <div className="text-xs font-semibold text-slate-700 print:text-[9px]">
             For internal tracking and payment acknowledgment only. Not a BIR-registered invoice.
           </div>
         </footer>

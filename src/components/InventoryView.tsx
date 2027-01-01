@@ -574,11 +574,23 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                           <select
                             aria-label={`${item.name} category`}
                             value={item.category}
-                            onChange={(e) =>
+                            onChange={(e) => {
+                              const nextCat = e.target.value as ProductCategory;
+                              const nextSection =
+                                nextCat === 'Mugs'
+                                  ? 'mugs_drinkware'
+                                  : nextCat === 'Apparel'
+                                  ? 'apparel_caps'
+                                  : nextCat === 'Awards & Decor'
+                                  ? item.masterSection === 'glass_plaques'
+                                    ? 'glass_plaques'
+                                    : 'cardboard_ceramics_metal'
+                                  : 'accessories_textiles';
                               onUpdateCatalogItem(item.id, {
-                                category: e.target.value as ProductCategory,
-                              })
-                            }
+                                category: nextCat,
+                                masterSection: nextSection,
+                              });
+                            }}
                             className="rounded border border-transparent bg-transparent py-0.5 text-xs text-slate-600 hover:border-slate-200 hover:bg-white focus:border-blue-600 focus:bg-white focus:outline-none cursor-pointer"
                           >
                             {PRODUCT_CATEGORIES.map((cat) => (

@@ -534,6 +534,99 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "ExpenseRecord": {
+      "title": "ExpenseRecord",
+      "description": "Studio receipt, operating expense, restock purchase, or owner salary payout entry.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "date": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "receiptRef": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "Blank Stock",
+            "Supplies & Paper",
+            "Printer Ink",
+            "Packaging & Boxes",
+            "Utilities & Rent",
+            "Delivery & Shipping",
+            "Equipment & Maintenance",
+            "Owner Salary",
+            "Marketing & Misc"
+          ]
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["GCash", "Maya", "Cash", "Bank Transfer"]
+        },
+        "amount": {
+          "type": "number"
+        },
+        "supplier": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "clientCreatedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "clientUpdatedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "id",
+        "date",
+        "receiptRef",
+        "description",
+        "category",
+        "paymentMethod",
+        "amount",
+        "supplier",
+        "notes",
+        "clientCreatedAt",
+        "clientUpdatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -557,6 +650,10 @@
       "schema": { "$ref": "#/entities/SupplyRecord" },
       "description": "Per-user consumables and supply batch records (ink bottles, paper packs, thermal tape, cartons)."
     },
+    "/users/{userId}/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/ExpenseRecord" },
+      "description": "Per-user receipt log, operating expenses, and owner salary payouts."
+    },
     "/studios/{studioId}": {
       "schema": { "$ref": "#/entities/StudioWorkspace" },
       "description": "Shared Press & Pixel Cebu workspace anchored for authorized studio operator emails."
@@ -576,6 +673,10 @@
     "/studios/{studioId}/supplies/{supplyId}": {
       "schema": { "$ref": "#/entities/SupplyRecord" },
       "description": "Shared studio consumables and supply batch logs."
+    },
+    "/studios/{studioId}/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/ExpenseRecord" },
+      "description": "Shared studio receipts, operating expenses, and owner salary payouts."
     }
   }
 }

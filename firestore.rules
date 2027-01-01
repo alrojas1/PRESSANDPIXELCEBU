@@ -266,6 +266,38 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidExpenseRecord(data, ownerId, expenseId) {
+      return data.keys().hasAll([
+          'ownerId', 'id', 'date', 'receiptRef', 'description', 'category',
+          'paymentMethod', 'amount', 'supplier', 'notes',
+          'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'studioId', 'id', 'date', 'receiptRef', 'description', 'category',
+          'paymentMethod', 'amount', 'supplier', 'notes',
+          'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == ownerId && isValidId(data.ownerId)
+        && (!('studioId' in data) || (data.studioId is string && isValidId(data.studioId)))
+        && data.id is string && data.id == expenseId && isValidId(data.id)
+        && data.date is string && data.date.size() <= 32
+        && data.receiptRef is string && data.receiptRef.size() <= 80
+        && data.description is string && data.description.size() >= 1 && data.description.size() <= 200
+        && data.category in [
+          'Blank Stock', 'Supplies & Paper', 'Printer Ink', 'Packaging & Boxes',
+          'Utilities & Rent', 'Delivery & Shipping', 'Equipment & Maintenance',
+          'Owner Salary', 'Marketing & Misc'
+        ]
+        && data.paymentMethod in ['GCash', 'Maya', 'Cash', 'Bank Transfer']
+        && data.amount is number && data.amount >= 0 && data.amount <= 100000000
+        && data.supplier is string && data.supplier.size() <= 160
+        && data.notes is string && data.notes.size() <= 500
+        && data.clientCreatedAt is string && data.clientCreatedAt.size() <= 64
+        && data.clientUpdatedAt is string && data.clientUpdatedAt.size() <= 64
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     match /admins/{adminId} {
       allow get: if isValidId(adminId) && isOwner(adminId);
       allow list, write: if false;
@@ -414,6 +446,32 @@ service cloud.firestore {
           ])
           && parentUserExists(userId);
         allow delete: if isValidId(userId) && isValidId(supplyId) && isOwnerVerified(userId);
+      }
+
+      match /expenses/{expenseId} {
+        allow get: if isValidId(userId) && isValidId(expenseId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidId(expenseId)
+          && isOwnerVerified(userId)
+          && isValidExpenseRecord(incoming(), userId, expenseId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+        allow update: if isValidId(userId)
+          && isValidId(expenseId)
+          && isOwnerVerified(userId)
+          && isValidExpenseRecord(incoming(), userId, expenseId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'date', 'receiptRef', 'description', 'category', 'paymentMethod',
+            'amount', 'supplier', 'notes', 'clientUpdatedAt', 'updatedAt'
+          ])
+          && parentUserExists(userId);
+        allow delete: if isValidId(userId) && isValidId(expenseId) && isOwnerVerified(userId);
       }
     }
 
@@ -597,6 +655,40 @@ service cloud.firestore {
           ])
           && parentStudioExists(studioId);
         allow delete: if isValidId(studioId) && isValidId(supplyId) && studioId == 'press-pixel-cebu' && isStudioMember();
+      }
+
+      match /expenses/{expenseId} {
+        allow get: if isValidId(studioId) && isValidId(expenseId) && studioId == 'press-pixel-cebu' && isStudioMember();
+        allow list: if isValidId(studioId)
+          && studioId == 'press-pixel-cebu'
+          && isStudioMember()
+          && resource.data.studioId == studioId;
+        allow create: if isValidId(studioId)
+          && isValidId(expenseId)
+          && studioId == 'press-pixel-cebu'
+          && isStudioMember()
+          && isValidExpenseRecord(incoming(), request.auth.uid, expenseId)
+          && ('studioId' in incoming())
+          && incoming().studioId == studioId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentStudioExists(studioId);
+        allow update: if isValidId(studioId)
+          && isValidId(expenseId)
+          && studioId == 'press-pixel-cebu'
+          && isStudioMember()
+          && isValidExpenseRecord(incoming(), existing().ownerId, expenseId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().studioId == existing().studioId
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'date', 'receiptRef', 'description', 'category', 'paymentMethod',
+            'amount', 'supplier', 'notes', 'clientUpdatedAt', 'updatedAt'
+          ])
+          && parentStudioExists(studioId);
+        allow delete: if isValidId(studioId) && isValidId(expenseId) && studioId == 'press-pixel-cebu' && isStudioMember();
       }
     }
   }

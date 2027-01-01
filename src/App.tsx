@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { User } from 'firebase/auth';
 import { BrandBanner } from './components/BrandBanner';
+import { BudgetView } from './components/BudgetView';
 import { ConfirmDialogState, ConfirmModal } from './components/ConfirmModal';
 import { InventoryView } from './components/InventoryView';
 import { InvoiceView } from './components/InvoiceView';
@@ -37,6 +38,7 @@ import {
   ActiveTab,
   CatalogItem,
   CustomerDetails,
+  ExpenseItem,
   OrderDetailsPatch,
   OrderStatus,
   PricingSettings,
@@ -48,6 +50,7 @@ import {
 import {
   clearDocMetaCache,
   deleteCatalogItemFromCloud,
+  deleteExpenseFromCloud,
   deleteOrderFromCloud,
   deleteSupplyFromCloud,
   ensureUserAccountDoc,
@@ -55,11 +58,13 @@ import {
   hasActiveVerifiedSession,
   isStudioMemberEmail,
   pushCatalogItemToCloud,
+  pushExpenseToCloud,
   pushOrderToCloud,
   pushShopProfileToCloud,
   pushSupplyToCloud,
   STUDIO_MEMBER_EMAILS,
   subscribeCloudCatalog,
+  subscribeCloudExpenses,
   subscribeCloudOrders,
   subscribeCloudShopProfile,
   subscribeCloudSupplies,
@@ -97,16 +102,19 @@ import {
 } from './utils/googleWorkspace';
 import {
   ActiveSessionState,
+  clearPendingDeletedExpenseId,
   clearPendingDeletedOrderId,
   clearPendingDeletedSupplyId,
   compactSavedOrders,
   freeLegacyLocalStorageQuota,
   getLocalKeyTimestamp,
   getMaxOrderUpdatedAt,
+  getPendingDeletedExpenseIds,
   getPendingDeletedOrderIds,
   getPendingDeletedSupplyIds,
   idbGetTimestamps,
   idbMirrorGet,
+  queuePendingDeletedExpenseId,
   queuePendingDeletedOrderId,
   queuePendingDeletedSupplyId,
   readStorageJson,
@@ -134,6 +142,7 @@ const VALID_TABS: ActiveTab[] = [
   'inventory',
   'supplies',
   'master',
+  'budget',
   'settings',
 ];
 const PENDING_CATALOG_SYNC_KEY = 'ppc_sub_pending_catalog_v2';
@@ -141,6 +150,7 @@ const PENDING_CATALOG_DELETES_KEY = 'ppc_sub_pending_catalog_deletes_v2';
 const REMOVED_CATALOG_KEY = 'ppc_sub_removed_catalog_v2';
 const PENDING_ORDER_SYNC_KEY = 'ppc_sub_pending_orders_v2';
 const PENDING_SUPPLY_SYNC_KEY = 'ppc_sub_pending_supplies_v2';
+const PENDING_EXPENSE_SYNC_KEY = 'ppc_sub_pending_expenses_v2';
 const PENDING_SHOP_SYNC_KEY = 'ppc_sub_pending_shop_v2';
 
 function getPendingIdList(storageKey: string): string[] {
@@ -226,6 +236,18 @@ function queuePendingSupplySyncId(supplyId: string): void {
 
 function clearPendingSupplySyncId(supplyId: string): void {
   clearPendingId(PENDING_SUPPLY_SYNC_KEY, supplyId);
+}
+
+function getPendingExpenseSyncIds(): string[] {
+  return getPendingIdList(PENDING_EXPENSE_SYNC_KEY);
+}
+
+function queuePendingExpenseSyncId(expenseId: string): void {
+  queuePendingId(PENDING_EXPENSE_SYNC_KEY, expenseId);
+}
+
+function clearPendingExpenseSyncId(expenseId: string): void {
+  clearPendingId(PENDING_EXPENSE_SYNC_KEY, expenseId);
 }
 
 function getPendingShopSync(): boolean {
@@ -412,6 +434,7 @@ export default function App() {
     catalog: false,
     orders: false,
     supplies: false,
+    expenses: false,
     session: false,
   });
   const userMutatedRef = useRef({
@@ -419,6 +442,7 @@ export default function App() {
     catalog: false,
     orders: false,
     supplies: false,
+    expenses: false,
     session: false,
   });
   const idbRecoveryDoneRef = useRef(false);
@@ -480,6 +504,13 @@ export default function App() {
     } catch {
       // Fallback
     }
+    return [];
+  });
+
+  const [expenses, setExpenses] = useState<ExpenseItem[]>(() => {
+    const parsed = readStorageJson<ExpenseItem[]>(STORAGE_KEYS.EXPENSES);
+    if (Array.isArray(parsed)) return parsed;
+    missingInLocalRef.current.expenses = true;
     return [];
   });
 
@@ -566,6 +597,7 @@ export default function App() {
   const catalogSyncTimersRef = useRef<Map<string, number>>(new Map());
   const orderSyncTimersRef = useRef<Map<string, number>>(new Map());
   const supplySyncTimersRef = useRef<Map<string, number>>(new Map());
+  const expenseSyncTimersRef = useRef<Map<string, number>>(new Map());
   const authUserRef = useRef<User | null>(null);
   authUserRef.current = authUser;
 
@@ -602,6 +634,7 @@ export default function App() {
     catalog,
     orders,
     supplies,
+    expenses,
     session: currentSession,
   });
   latestSnapshotRef.current.session = currentSession;
@@ -667,10 +700,24 @@ export default function App() {
     return next;
   };
 
+  const commitExpenses = (
+    updater: ExpenseItem[] | ((prev: ExpenseItem[]) => ExpenseItem[])
+  ): ExpenseItem[] => {
+    userMutatedRef.current.expenses = true;
+    missingInLocalRef.current.expenses = false;
+    const prev = latestSnapshotRef.current.expenses;
+    const next = typeof updater === 'function' ? updater(prev) : updater;
+    latestSnapshotRef.current.expenses = next;
+    writeStorageJson(STORAGE_KEYS.EXPENSES, next, true);
+    setExpenses(next);
+    return next;
+  };
+
   const shopMountedRef = useRef(false);
   const catalogMountedRef = useRef(false);
   const ordersMountedRef = useRef(false);
   const suppliesMountedRef = useRef(false);
+  const expensesMountedRef = useRef(false);
 
   useEffect(() => {
     if (!shopMountedRef.current) {
@@ -719,6 +766,15 @@ export default function App() {
   }, [supplies]);
 
   useEffect(() => {
+    if (!expensesMountedRef.current) {
+      expensesMountedRef.current = true;
+      return;
+    }
+    if (!idbRecoveryDoneRef.current && missingInLocalRef.current.expenses) return;
+    writeStorageJson(STORAGE_KEYS.EXPENSES, expenses);
+  }, [expenses]);
+
+  useEffect(() => {
     if (!sessionMountedRef.current) {
       sessionMountedRef.current = true;
       return;
@@ -737,6 +793,7 @@ export default function App() {
       let recoveredCatalog = false;
       let recoveredOrders = false;
       let recoveredSupplies = false;
+      let recoveredExpenses = false;
       let recoveredSession = false;
 
       const shopLocalTs = getLocalKeyTimestamp(STORAGE_KEYS.SHOP);
@@ -875,6 +932,23 @@ export default function App() {
         }
       }
 
+      const expensesLocalTs = getLocalKeyTimestamp(STORAGE_KEYS.EXPENSES);
+      const expensesIdbTs = idbMeta[STORAGE_KEYS.EXPENSES] ?? 0;
+      if (
+        !userMutatedRef.current.expenses &&
+        (missingInLocalRef.current.expenses ||
+          (expensesLocalTs > 0 && expensesIdbTs > expensesLocalTs) ||
+          (expensesLocalTs === 0 && expensesIdbTs > 0))
+      ) {
+        const idbExpenses = await idbMirrorGet<ExpenseItem[]>(STORAGE_KEYS.EXPENSES);
+        if (!cancelled && !userMutatedRef.current.expenses && Array.isArray(idbExpenses)) {
+          recoveredExpenses = true;
+          latestSnapshotRef.current.expenses = idbExpenses;
+          setExpenses(idbExpenses);
+          writeStorageJson(STORAGE_KEYS.EXPENSES, idbExpenses, false);
+        }
+      }
+
       await recoverDraftsFromIdb();
       if (!cancelled) {
         idbRecoveryDoneRef.current = true;
@@ -888,11 +962,11 @@ export default function App() {
         if ((missingInLocalRef.current.orders || seededInitialOrdersRef.current) && !recoveredOrders) {
           writeStorageJson(STORAGE_KEYS.ORDERS, snap.orders);
         }
-        if (
-          (missingInLocalRef.current.supplies || seededInitialSuppliesRef.current) &&
-          !recoveredSupplies
-        ) {
+        if (missingInLocalRef.current.supplies && !recoveredSupplies) {
           writeStorageJson(STORAGE_KEYS.SUPPLIES, snap.supplies);
+        }
+        if (missingInLocalRef.current.expenses && !recoveredExpenses) {
+          writeStorageJson(STORAGE_KEYS.EXPENSES, snap.expenses);
         }
         if (missingInLocalRef.current.session && !recoveredSession) {
           writeStorageJson(STORAGE_KEYS.SESSION, snap.session);
@@ -913,6 +987,7 @@ export default function App() {
       writeStorageJson(STORAGE_KEYS.CATALOG, snap.catalog, true);
       writeStorageJson(STORAGE_KEYS.ORDERS, snap.orders, true);
       writeStorageJson(STORAGE_KEYS.SUPPLIES, snap.supplies, true);
+      writeStorageJson(STORAGE_KEYS.EXPENSES, snap.expenses, true);
       writeStorageJson(STORAGE_KEYS.SESSION, snap.session, true);
     };
     const onVisibilityChange = () => {
@@ -930,6 +1005,73 @@ export default function App() {
       window.removeEventListener('blur', flushAll);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       document.removeEventListener('freeze', flushAll);
+    };
+  }, []);
+
+  // Cross-browser-tab offline sync (keeps browser tabs & installed PWA window aligned in real time)
+  useEffect(() => {
+    const handleCrossTabStorage = (e: StorageEvent) => {
+      if (!e.newValue || !e.key) return;
+      try {
+        if (e.key === STORAGE_KEYS.SHOP && !getPendingShopSync()) {
+          const parsed = JSON.parse(e.newValue) as Partial<ShopProfile>;
+          if (parsed && typeof parsed === 'object') {
+            const nextShop = normalizeShopProfile(parsed);
+            if (JSON.stringify(nextShop) !== JSON.stringify(latestSnapshotRef.current.shop)) {
+              latestSnapshotRef.current.shop = nextShop;
+              setShop(nextShop);
+            }
+          }
+        } else if (e.key === STORAGE_KEYS.CATALOG) {
+          const parsed = JSON.parse(e.newValue) as CatalogItem[];
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            const nextCatalog = normalizeCatalogItems(parsed);
+            if (
+              JSON.stringify(nextCatalog) !== JSON.stringify(latestSnapshotRef.current.catalog)
+            ) {
+              latestSnapshotRef.current.catalog = nextCatalog;
+              setCatalog(nextCatalog);
+            }
+          }
+        } else if (e.key === STORAGE_KEYS.ORDERS) {
+          const parsed = JSON.parse(e.newValue) as SavedOrder[];
+          if (Array.isArray(parsed)) {
+            const nextOrders = compactSavedOrders(
+              parsed.filter((o) => !isPermanentlyRemovedOrder(o))
+            );
+            if (
+              JSON.stringify(nextOrders) !== JSON.stringify(latestSnapshotRef.current.orders)
+            ) {
+              latestSnapshotRef.current.orders = nextOrders;
+              setOrders(nextOrders);
+            }
+          }
+        } else if (e.key === STORAGE_KEYS.SUPPLIES) {
+          const parsed = JSON.parse(e.newValue) as SupplyItem[];
+          if (
+            Array.isArray(parsed) &&
+            JSON.stringify(parsed) !== JSON.stringify(latestSnapshotRef.current.supplies)
+          ) {
+            latestSnapshotRef.current.supplies = parsed;
+            setSupplies(parsed);
+          }
+        } else if (e.key === STORAGE_KEYS.EXPENSES) {
+          const parsed = JSON.parse(e.newValue) as ExpenseItem[];
+          if (
+            Array.isArray(parsed) &&
+            JSON.stringify(parsed) !== JSON.stringify(latestSnapshotRef.current.expenses)
+          ) {
+            latestSnapshotRef.current.expenses = parsed;
+            setExpenses(parsed);
+          }
+        }
+      } catch {
+        // Ignore malformed external storage events
+      }
+    };
+    window.addEventListener('storage', handleCrossTabStorage);
+    return () => {
+      window.removeEventListener('storage', handleCrossTabStorage);
     };
   }, []);
 
@@ -967,6 +1109,7 @@ export default function App() {
     let cancelled = false;
     let unsubscribeOrders: (() => void) | undefined;
     let unsubscribeSupplies: (() => void) | undefined;
+    let unsubscribeExpenses: (() => void) | undefined;
     let unsubscribeCatalog: (() => void) | undefined;
     let unsubscribeShop: (() => void) | undefined;
     let bootstrapRetryTimer: number | null = null;
@@ -1049,11 +1192,57 @@ export default function App() {
       }
     };
 
+    const flushPendingExpenseDeletions = async (uid: string): Promise<void> => {
+      const pending = getPendingDeletedExpenseIds();
+      for (const delId of pending) {
+        try {
+          await deleteExpenseFromCloud(uid, delId);
+          clearPendingDeletedExpenseId(delId);
+        } catch {
+          // Keep tombstone queued if offline or transient error
+        }
+      }
+    };
+
+    const mergeExpensesByUpdatedAt = (
+      localList: ExpenseItem[],
+      cloudList: ExpenseItem[]
+    ): ExpenseItem[] => {
+      const deletedSet = new Set(getPendingDeletedExpenseIds());
+      const pendingSet = new Set(getPendingExpenseSyncIds());
+      const merged = new Map<string, ExpenseItem>();
+      for (const e of localList) {
+        if (!deletedSet.has(e.id)) {
+          merged.set(e.id, e);
+        }
+      }
+      for (const ce of cloudList) {
+        if (deletedSet.has(ce.id)) continue;
+        const existingLocal = merged.get(ce.id);
+        if (existingLocal && pendingSet.has(existingLocal.id)) continue;
+        const cloudTs = Date.parse(ce.updatedAt || ce.createdAt || '') || 0;
+        const localTs = existingLocal
+          ? Date.parse(existingLocal.updatedAt || existingLocal.createdAt || '') || 0
+          : -1;
+        if (!existingLocal || cloudTs > localTs) {
+          merged.set(ce.id, ce);
+        }
+      }
+      return Array.from(merged.values()).sort((a, b) => {
+        const dateCmp = b.date.localeCompare(a.date);
+        if (dateCmp !== 0) return dateCmp;
+        const ta = Date.parse(a.updatedAt || a.createdAt || '') || 0;
+        const tb = Date.parse(b.updatedAt || b.createdAt || '') || 0;
+        return tb - ta;
+      });
+    };
+
     const mergeSuppliesByUpdatedAt = (
       localList: SupplyItem[],
       cloudList: SupplyItem[]
     ): SupplyItem[] => {
       const deletedSet = new Set(getPendingDeletedSupplyIds());
+      const pendingSet = new Set(getPendingSupplySyncIds());
       const merged = new Map<string, SupplyItem>();
       for (const s of localList) {
         if (!deletedSet.has(s.id)) {
@@ -1063,6 +1252,7 @@ export default function App() {
       for (const cs of cloudList) {
         if (deletedSet.has(cs.id)) continue;
         const existingLocal = merged.get(cs.id);
+        if (existingLocal && pendingSet.has(existingLocal.id)) continue;
         const cloudTs = Date.parse(cs.updatedAt || cs.createdAt || '') || 0;
         const localTs = existingLocal
           ? Date.parse(existingLocal.updatedAt || existingLocal.createdAt || '') || 0
@@ -1080,6 +1270,7 @@ export default function App() {
 
     const mergeOrdersByUpdatedAt = (localList: SavedOrder[], cloudList: SavedOrder[]): SavedOrder[] => {
       const deletedSet = getDeletedIdSet();
+      const pendingSet = new Set(getPendingOrderSyncIds());
       const merged = new Map<string, SavedOrder>();
       for (const o of localList) {
         if (!deletedSet.has(o.id) && !isPermanentlyRemovedOrder(o)) {
@@ -1089,6 +1280,7 @@ export default function App() {
       for (const co of cloudList) {
         if (deletedSet.has(co.id) || isPermanentlyRemovedOrder(co)) continue;
         const existingLocal = merged.get(co.id);
+        if (existingLocal && pendingSet.has(existingLocal.id)) continue;
         const cloudTs = Date.parse(co.updatedAt || '') || 0;
         const localTs = existingLocal ? Date.parse(existingLocal.updatedAt || '') || 0 : -1;
         if (!existingLocal || cloudTs > localTs) {
@@ -1107,6 +1299,7 @@ export default function App() {
       await flushPendingOrderDeletions(authUser.uid);
       await flushPendingCatalogDeletions(authUser.uid);
       await flushPendingSupplyDeletions(authUser.uid);
+      await flushPendingExpenseDeletions(authUser.uid);
       if (cancelled) return;
 
       const snapshot = snap ?? (await fetchCloudWorkspaceSnapshot(authUser.uid));
@@ -1180,6 +1373,22 @@ export default function App() {
           }
         }
       }
+
+      const pendingExpenseIds = new Set(getPendingExpenseSyncIds());
+      const cloudExpensesById = new Map(snapshot.expenses.map((e) => [e.id, e]));
+      for (const le of latestSnapshotRef.current.expenses) {
+        const ce = cloudExpensesById.get(le.id);
+        const localTs = Date.parse(le.updatedAt || le.createdAt || '') || 0;
+        const cloudTs = ce ? Date.parse(ce.updatedAt || ce.createdAt || '') || 0 : -1;
+        if (pendingExpenseIds.has(le.id) || !ce || localTs > cloudTs) {
+          try {
+            await pushExpenseToCloud(authUser.uid, le);
+            clearPendingExpenseSyncId(le.id);
+          } catch {
+            queuePendingExpenseSyncId(le.id);
+          }
+        }
+      }
     };
 
     const bootstrapCloud = async (forceReachabilityCheck = false) => {
@@ -1202,6 +1411,7 @@ export default function App() {
         await flushPendingOrderDeletions(authUser.uid);
         await flushPendingCatalogDeletions(authUser.uid);
         await flushPendingSupplyDeletions(authUser.uid);
+        await flushPendingExpenseDeletions(authUser.uid);
         const snap = await fetchCloudWorkspaceSnapshot(authUser.uid);
         if (cancelled || !hasActiveVerifiedSession(authUser.uid)) return;
 
@@ -1327,7 +1537,7 @@ export default function App() {
           return merged;
         };
 
-        if (snap.catalogOverrides.length > 0 && !userMutatedRef.current.catalog) {
+        if (snap.catalogOverrides.length > 0) {
           commitCatalog((prev) => mergeCatalogOverrides(prev, snap.catalogOverrides));
         }
 
@@ -1372,6 +1582,17 @@ export default function App() {
           latestSnapshotRef.current.supplies = mergedSupplies;
           writeStorageJson(STORAGE_KEYS.SUPPLIES, mergedSupplies, true);
           setSupplies(mergedSupplies);
+        }
+
+        const localExpenses = latestSnapshotRef.current.expenses;
+        const mergedExpenses = mergeExpensesByUpdatedAt(localExpenses, snap.expenses);
+        if (
+          JSON.stringify(mergedExpenses.map((e) => [e.id, e.updatedAt])) !==
+          JSON.stringify(localExpenses.map((e) => [e.id, e.updatedAt]))
+        ) {
+          latestSnapshotRef.current.expenses = mergedExpenses;
+          writeStorageJson(STORAGE_KEYS.EXPENSES, mergedExpenses, true);
+          setExpenses(mergedExpenses);
         }
 
         await pushPendingLocalChangesToCloud(snap);
@@ -1422,6 +1643,30 @@ export default function App() {
               console.warn('Firestore live supplies listener paused while offline.');
             } else {
               console.error('Firestore live supplies listener error:', err);
+            }
+          }
+        );
+
+        unsubscribeExpenses = subscribeCloudExpenses(
+          authUser.uid,
+          (liveCloudExpenses) => {
+            if (cancelled) return;
+            const currentLocal = latestSnapshotRef.current.expenses;
+            const nextMerged = mergeExpensesByUpdatedAt(currentLocal, liveCloudExpenses);
+            if (
+              JSON.stringify(nextMerged.map((e) => [e.id, e.updatedAt])) !==
+              JSON.stringify(currentLocal.map((e) => [e.id, e.updatedAt]))
+            ) {
+              latestSnapshotRef.current.expenses = nextMerged;
+              writeStorageJson(STORAGE_KEYS.EXPENSES, nextMerged, true);
+              setExpenses(nextMerged);
+            }
+          },
+          (err) => {
+            if (isFirestoreOfflineError(err)) {
+              console.warn('Firestore live expenses listener paused while offline.');
+            } else {
+              console.error('Firestore live expenses listener error:', err);
             }
           }
         );
@@ -1522,6 +1767,16 @@ export default function App() {
             .catch(() => queuePendingSupplySyncId(id));
         }
       });
+      expenseSyncTimersRef.current.forEach((timer, id) => {
+        window.clearTimeout(timer);
+        expenseSyncTimersRef.current.delete(id);
+        const latestExpense = latestSnapshotRef.current.expenses.find((e) => e.id === id);
+        if (latestExpense) {
+          void pushExpenseToCloud(authUser.uid, latestExpense)
+            .then(() => clearPendingExpenseSyncId(id))
+            .catch(() => queuePendingExpenseSyncId(id));
+        }
+      });
     };
 
     const handleVisibilityFlush = () => {
@@ -1554,6 +1809,7 @@ export default function App() {
       document.removeEventListener('visibilitychange', handleVisibilityFlush);
       if (unsubscribeOrders) unsubscribeOrders();
       if (unsubscribeSupplies) unsubscribeSupplies();
+      if (unsubscribeExpenses) unsubscribeExpenses();
       if (unsubscribeCatalog) unsubscribeCatalog();
       if (unsubscribeShop) unsubscribeShop();
     };
@@ -1658,6 +1914,32 @@ export default function App() {
       }
     }, 750);
     supplySyncTimersRef.current.set(supply.id, timer);
+  };
+
+  const syncSingleExpenseCloud = (expense: ExpenseItem) => {
+    clearPendingDeletedExpenseId(expense.id);
+    queuePendingExpenseSyncId(expense.id);
+    const user = authUserRef.current;
+    if (!user || !user.emailVerified || !navigator.onLine) {
+      return;
+    }
+    const prevTimer = expenseSyncTimersRef.current.get(expense.id);
+    if (prevTimer) window.clearTimeout(prevTimer);
+    const timer = window.setTimeout(() => {
+      expenseSyncTimersRef.current.delete(expense.id);
+      const activeUser = authUserRef.current;
+      const latestExpense = latestSnapshotRef.current.expenses.find((e) => e.id === expense.id);
+      if (activeUser && activeUser.emailVerified && navigator.onLine && latestExpense) {
+        void pushExpenseToCloud(activeUser.uid, latestExpense)
+          .then(() => {
+            clearPendingExpenseSyncId(latestExpense.id);
+          })
+          .catch(() => {
+            queuePendingExpenseSyncId(latestExpense.id);
+          });
+      }
+    }, 600);
+    expenseSyncTimersRef.current.set(expense.id, timer);
   };
 
   const handleUpdateShopWithCloud = (nextShop: ShopProfile) => {
@@ -1949,8 +2231,15 @@ export default function App() {
           clearPendingSupplySyncId(sup.id);
         })
       );
+      const allExpenses = latestSnapshotRef.current.expenses;
+      await Promise.all(
+        allExpenses.map(async (exp) => {
+          await pushExpenseToCloud(authUser.uid, exp);
+          clearPendingExpenseSyncId(exp.id);
+        })
+      );
       showToast(
-        `Synced ${allOrders.length} order(s), ${modifiedCatalog.length} catalog item(s), ${allSupplies.length} supply log(s) & studio settings to Firestore.`
+        `Synced ${allOrders.length} order(s), ${modifiedCatalog.length} catalog item(s), ${allSupplies.length} supply log(s), ${allExpenses.length} expense(s) & studio settings to Firestore.`
       );
     } catch (err) {
       if (isFirestoreOfflineError(err)) {
@@ -1970,6 +2259,7 @@ export default function App() {
     catalog: latestSnapshotRef.current.catalog,
     orders: latestSnapshotRef.current.orders,
     supplies: latestSnapshotRef.current.supplies,
+    expenses: latestSnapshotRef.current.expenses,
     session: latestSnapshotRef.current.session,
   });
 
@@ -3321,10 +3611,34 @@ export default function App() {
     );
   };
 
+  const syncOpenOrderTotalsWithCatalog = (nextCatalog: CatalogItem[]) => {
+    if (!editingOrderId) return;
+    const hasActiveItem = Object.keys(quantities).some((id) => (quantities[id] || 0) > 0);
+    if (!hasActiveItem) return;
+    const nextTotals = calculateQuoteTotals(nextCatalog, quantities, pricing);
+    const updatedOrders = commitOrders((prev) =>
+      prev.map((o) =>
+        o.id === editingOrderId
+          ? {
+              ...o,
+              catalogSnapshot: nextCatalog
+                .filter((c) => (quantities[c.id] || 0) > 0)
+                .map((c) => ({ ...c })),
+              totals: nextTotals,
+              updatedAt: new Date().toISOString(),
+            }
+          : o
+      )
+    );
+    const linked = updatedOrders.find((o) => o.id === editingOrderId);
+    if (linked) scheduleOrderCloudSync(linked);
+  };
+
   const handleResetCatalogDefaults = () => {
     clearAllRemovedCatalogIds();
     const prevMap = new Map(latestSnapshotRef.current.catalog.map((i) => [i.id, i]));
     const next = commitCatalog(INITIAL_PRODUCTS);
+    syncOpenOrderTotalsWithCatalog(next);
     for (const item of next) {
       const prev = prevMap.get(item.id);
       if (!prev || JSON.stringify(prev) !== JSON.stringify(item)) {
@@ -3349,6 +3663,7 @@ export default function App() {
           category: master.category,
           cost: master.totalUnitCost,
           blankCost: master.blankCost,
+          manualPrice: null,
           masterSection: master.masterSection,
           directRetail: master.directRetail,
           directMinFloor: master.directMinFloor,
@@ -3364,6 +3679,7 @@ export default function App() {
       );
       return [...updated, ...missing];
     });
+    syncOpenOrderTotalsWithCatalog(next);
     for (const item of next) {
       const prev = prevMap.get(item.id);
       if (!prev || JSON.stringify(prev) !== JSON.stringify(item)) {
@@ -3389,6 +3705,7 @@ export default function App() {
     }
 
     commitCatalog(nextCatalog);
+    syncOpenOrderTotalsWithCatalog(nextCatalog);
 
     const user = authUserRef.current;
     const isOnlineSignedIn = Boolean(user && user.emailVerified && navigator.onLine);
@@ -3437,7 +3754,7 @@ export default function App() {
       queuePendingCatalogSyncId(item.id);
     }
 
-    commitCatalog((prev) => {
+    const nextAfterImport = commitCatalog((prev) => {
       const seen = new Set<string>();
       const updated = prev.map((existing) => {
         const replacement = incomingMap.get(existing.id);
@@ -3450,6 +3767,7 @@ export default function App() {
       const added = itemsToSave.filter((item) => !seen.has(item.id));
       return [...added, ...updated];
     });
+    syncOpenOrderTotalsWithCatalog(nextAfterImport);
 
     const user = authUserRef.current;
     const isOnlineSignedIn = Boolean(user && user.emailVerified && navigator.onLine);
@@ -3530,6 +3848,20 @@ export default function App() {
       for (const sup of validSupplies) {
         clearPendingDeletedSupplyId(sup.id);
         syncSingleSupplyCloud(sup);
+      }
+    }
+    if (Array.isArray(payload.expenses)) {
+      const validExpenses = payload.expenses.filter(
+        (e) =>
+          e &&
+          typeof e.id === 'string' &&
+          typeof e.description === 'string' &&
+          typeof e.amount === 'number'
+      );
+      commitExpenses(validExpenses);
+      for (const exp of validExpenses) {
+        clearPendingDeletedExpenseId(exp.id);
+        syncSingleExpenseCloud(exp);
       }
     }
     if (payload.session) {
@@ -3616,6 +3948,79 @@ export default function App() {
       syncSingleSupplyCloud(s);
     }
     showToast('Loaded starter studio supplies (4 CMYK inks, A4 paper, thermal tape & mug carton).');
+  };
+
+  const handleAddExpense = (item: ExpenseItem) => {
+    commitExpenses((prev) =>
+      [item, ...prev.filter((e) => e.id !== item.id)].sort((a, b) => b.date.localeCompare(a.date))
+    );
+    syncSingleExpenseCloud(item);
+    showToast(`Logged ${item.category}: ${item.description}.`);
+  };
+
+  const handleUpdateExpense = (expenseId: string, patch: Partial<ExpenseItem>) => {
+    const nowIso = new Date().toISOString();
+    let updatedItem: ExpenseItem | null = null;
+    commitExpenses((prev) =>
+      prev
+        .map((item) => {
+          if (item.id !== expenseId) return item;
+          updatedItem = { ...item, ...patch, updatedAt: nowIso };
+          return updatedItem;
+        })
+        .sort((a, b) => b.date.localeCompare(a.date))
+    );
+    if (updatedItem) {
+      syncSingleExpenseCloud(updatedItem);
+      showToast('Updated receipt entry.');
+    }
+  };
+
+  const handleImportReceiptsBatch = (items: ExpenseItem[]) => {
+    if (items.length === 0) return;
+    let addedCount = 0;
+    const toSync: ExpenseItem[] = [];
+    commitExpenses((prev) => {
+      const existingIds = new Set(prev.map((e) => e.id));
+      const fresh = items.filter((item) => !existingIds.has(item.id));
+      addedCount = fresh.length;
+      toSync.push(...fresh);
+      if (fresh.length === 0) return prev;
+      return [...fresh, ...prev].sort((a, b) => b.date.localeCompare(a.date));
+    });
+    for (const exp of toSync) {
+      syncSingleExpenseCloud(exp);
+    }
+    if (addedCount > 0) {
+      showToast(`Added ${addedCount} receipt item(s) to your Budget log.`);
+    } else {
+      showToast('Those receipt items are already logged.');
+    }
+  };
+
+  const handleDeleteExpense = (expenseId: string) => {
+    const target = expenses.find((e) => e.id === expenseId);
+    const pendingTimer = expenseSyncTimersRef.current.get(expenseId);
+    if (pendingTimer) {
+      window.clearTimeout(pendingTimer);
+      expenseSyncTimersRef.current.delete(expenseId);
+    }
+    clearPendingExpenseSyncId(expenseId);
+    queuePendingDeletedExpenseId(expenseId);
+    commitExpenses((prev) => prev.filter((e) => e.id !== expenseId));
+    const user = authUserRef.current;
+    if (user && user.emailVerified && navigator.onLine) {
+      void deleteExpenseFromCloud(user.uid, expenseId)
+        .then(() => {
+          clearPendingDeletedExpenseId(expenseId);
+        })
+        .catch(() => {
+          // Tombstone preserved offline
+        });
+    }
+    if (target) {
+      showToast(`Removed "${target.description}" from expense log.`);
+    }
   };
 
   const lowSuppliesCount = useMemo(() => {
@@ -3825,12 +4230,24 @@ export default function App() {
           />
         )}
 
+        {activeTab === 'budget' && (
+          <BudgetView
+            orders={orders}
+            expenses={expenses}
+            onAddExpense={handleAddExpense}
+            onUpdateExpense={handleUpdateExpense}
+            onImportReceiptsBatch={handleImportReceiptsBatch}
+            onDeleteExpense={handleDeleteExpense}
+          />
+        )}
+
         {activeTab === 'settings' && (
           <ShopSettingsView
             shop={shop}
             catalog={catalog}
             orders={orders}
             supplies={supplies}
+            expenses={expenses}
             activeSession={currentSession}
             authUser={authUser}
             hasWorkspaceToken={Boolean(workspaceToken)}

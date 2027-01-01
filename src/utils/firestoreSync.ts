@@ -30,6 +30,9 @@ import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
 import {
   CatalogItem,
   CustomerDetails,
+  ExpenseCategory,
+  ExpenseItem,
+  ExpensePaymentMethod,
   MasterSectionId,
   OrderStatus,
   PricingSettings,
@@ -104,6 +107,25 @@ const ALLOWED_MASTER_SECTIONS: MasterSectionId[] = [
   'accessories_textiles',
   'cardboard_ceramics_metal',
   'glass_plaques',
+];
+
+const ALLOWED_EXPENSE_CATEGORIES: ExpenseCategory[] = [
+  'Blank Stock',
+  'Supplies & Paper',
+  'Printer Ink',
+  'Packaging & Boxes',
+  'Utilities & Rent',
+  'Delivery & Shipping',
+  'Equipment & Maintenance',
+  'Owner Salary',
+  'Marketing & Misc',
+];
+
+const ALLOWED_EXPENSE_PAYMENTS: ExpensePaymentMethod[] = [
+  'GCash',
+  'Maya',
+  'Cash',
+  'Bank Transfer',
 ];
 
 export function sanitizeFirestoreId(raw: string, fallback = 'item'): string {
@@ -575,6 +597,96 @@ export async function deleteSupplyFromCloud(rawUid: string, rawSupplyId: string)
   }
 }
 
+export async function pushExpenseToCloud(
+  rawUid: string,
+  expense: ExpenseItem
+): Promise<void> {
+  if (!hasActiveVerifiedSession(rawUid)) return;
+  const uid = sanitizeFirestoreId(rawUid);
+  const target = getWorkspaceTarget(uid);
+  const expenseId = sanitizeFirestoreId(expense.id, `exp-${Date.now()}`);
+  const path = `${target.rootCol}/${target.rootId}/expenses/${expenseId}`;
+  const ref = doc(db, target.rootCol, target.rootId, 'expenses', expenseId);
+
+  const safeCategory: ExpenseCategory = ALLOWED_EXPENSE_CATEGORIES.includes(expense.category)
+    ? expense.category
+    : 'Blank Stock';
+  const safePayment: ExpensePaymentMethod = ALLOWED_EXPENSE_PAYMENTS.includes(expense.paymentMethod)
+    ? expense.paymentMethod
+    : 'GCash';
+  const rawAmount = Number(expense.amount);
+  const amount = Number.isFinite(rawAmount) ? Math.min(100000000, Math.max(0, Number(rawAmount.toFixed(2)))) : 0;
+
+  await writeDocWithMetaRetry(rawUid, ref, path, uid, (meta) => {
+    const hasValidServerMeta = Boolean(meta && meta.createdAt != null && meta.ownerId);
+    return {
+      ownerId: hasValidServerMeta ? meta!.ownerId : uid,
+      ...(target.isSharedStudio ? { studioId: meta?.studioId || SHARED_STUDIO_ID } : {}),
+      id: expenseId,
+      date: clampString(expense.date || '', 32),
+      receiptRef: clampString(expense.receiptRef || '', 80),
+      description: clampString((expense.description || '').trim() || 'Expense', 200),
+      category: safeCategory,
+      paymentMethod: safePayment,
+      amount,
+      supplier: clampString(expense.supplier || '', 160),
+      notes: clampString(expense.notes || '', 500),
+      clientCreatedAt: clampString(expense.createdAt || new Date().toISOString(), 64),
+      clientUpdatedAt: clampString(expense.updatedAt || new Date().toISOString(), 64),
+      createdAt: hasValidServerMeta ? meta!.createdAt : serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+  });
+}
+
+export async function deleteExpenseFromCloud(rawUid: string, rawExpenseId: string): Promise<void> {
+  if (!hasActiveVerifiedSession(rawUid)) return;
+  const uid = sanitizeFirestoreId(rawUid);
+  const target = getWorkspaceTarget(uid);
+  const expenseId = sanitizeFirestoreId(rawExpenseId);
+  const path = `${target.rootCol}/${target.rootId}/expenses/${expenseId}`;
+  try {
+    await deleteDoc(doc(db, target.rootCol, target.rootId, 'expenses', expenseId));
+    docMetaCache.delete(path);
+    if (target.isSharedStudio) {
+      await deleteDoc(doc(db, 'users', uid, 'expenses', expenseId)).catch(() => {});
+    }
+  } catch (error) {
+    if (!hasActiveVerifiedSession(rawUid)) return;
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+function hydrateExpenseFromFirestore(
+  data: Record<string, any>,
+  docPath: string
+): ExpenseItem {
+  if (data.createdAt && typeof data.ownerId === 'string') {
+    docMetaCache.set(docPath, {
+      createdAt: data.createdAt,
+      ownerId: data.ownerId,
+      ...(typeof data.studioId === 'string' && data.studioId.length > 0
+        ? { studioId: data.studioId }
+        : {}),
+    });
+  }
+  return {
+    id: String(data.id),
+    date: String(data.date || ''),
+    receiptRef: String(data.receiptRef || ''),
+    description: String(data.description || 'Expense'),
+    category: ALLOWED_EXPENSE_CATEGORIES.includes(data.category) ? data.category : 'Blank Stock',
+    paymentMethod: ALLOWED_EXPENSE_PAYMENTS.includes(data.paymentMethod)
+      ? data.paymentMethod
+      : 'GCash',
+    amount: Math.max(0, Number(data.amount) || 0),
+    supplier: String(data.supplier || ''),
+    notes: String(data.notes || ''),
+    createdAt: String(data.clientCreatedAt || new Date().toISOString()),
+    updatedAt: String(data.clientUpdatedAt || new Date().toISOString()),
+  };
+}
+
 function hydrateSupplyFromFirestore(
   data: Record<string, any>,
   docPath: string
@@ -824,6 +936,7 @@ export async function fetchCloudWorkspaceSnapshot(rawUid: string): Promise<{
   orders: SavedOrder[];
   catalogOverrides: Partial<CatalogItem>[];
   supplies: SupplyItem[];
+  expenses: ExpenseItem[];
 }> {
   const uid = sanitizeFirestoreId(rawUid);
   const target = getWorkspaceTarget(uid);
@@ -832,15 +945,17 @@ export async function fetchCloudWorkspaceSnapshot(rawUid: string): Promise<{
   const ordersPath = `${target.rootCol}/${target.rootId}/orders`;
   const catalogPath = `${target.rootCol}/${target.rootId}/catalog`;
   const suppliesPath = `${target.rootCol}/${target.rootId}/supplies`;
+  const expensesPath = `${target.rootCol}/${target.rootId}/expenses`;
 
   let shopPatch: Partial<ShopProfile> | null = null;
   let shopClientUpdatedAt: string | null = null;
   const orders: SavedOrder[] = [];
   const catalogOverrides: Partial<CatalogItem>[] = [];
   const supplies: SupplyItem[] = [];
+  const expenses: ExpenseItem[] = [];
 
   if (!hasActiveVerifiedSession(rawUid)) {
-    return { shopPatch, shopClientUpdatedAt, orders, catalogOverrides, supplies };
+    return { shopPatch, shopClientUpdatedAt, orders, catalogOverrides, supplies, expenses };
   }
 
   try {
@@ -875,13 +990,13 @@ export async function fetchCloudWorkspaceSnapshot(rawUid: string): Promise<{
     }
   } catch (error) {
     if (!hasActiveVerifiedSession(rawUid)) {
-      return { shopPatch, shopClientUpdatedAt, orders, catalogOverrides, supplies };
+      return { shopPatch, shopClientUpdatedAt, orders, catalogOverrides, supplies, expenses };
     }
     handleFirestoreError(error, OperationType.GET, shopPath);
   }
 
   if (!hasActiveVerifiedSession(rawUid)) {
-    return { shopPatch, shopClientUpdatedAt, orders, catalogOverrides, supplies };
+    return { shopPatch, shopClientUpdatedAt, orders, catalogOverrides, supplies, expenses };
   }
 
   try {
@@ -904,13 +1019,13 @@ export async function fetchCloudWorkspaceSnapshot(rawUid: string): Promise<{
     }
   } catch (error) {
     if (!hasActiveVerifiedSession(rawUid)) {
-      return { shopPatch, shopClientUpdatedAt, orders, catalogOverrides, supplies };
+      return { shopPatch, shopClientUpdatedAt, orders, catalogOverrides, supplies, expenses };
     }
     handleFirestoreError(error, OperationType.LIST, ordersPath);
   }
 
   if (!hasActiveVerifiedSession(rawUid)) {
-    return { shopPatch, shopClientUpdatedAt, orders, catalogOverrides, supplies };
+    return { shopPatch, shopClientUpdatedAt, orders, catalogOverrides, supplies, expenses };
   }
 
   try {
@@ -930,13 +1045,13 @@ export async function fetchCloudWorkspaceSnapshot(rawUid: string): Promise<{
     }
   } catch (error) {
     if (!hasActiveVerifiedSession(rawUid)) {
-      return { shopPatch, shopClientUpdatedAt, orders, catalogOverrides, supplies };
+      return { shopPatch, shopClientUpdatedAt, orders, catalogOverrides, supplies, expenses };
     }
     handleFirestoreError(error, OperationType.LIST, catalogPath);
   }
 
   if (!hasActiveVerifiedSession(rawUid)) {
-    return { shopPatch, shopClientUpdatedAt, orders, catalogOverrides, supplies };
+    return { shopPatch, shopClientUpdatedAt, orders, catalogOverrides, supplies, expenses };
   }
 
   try {
@@ -956,9 +1071,35 @@ export async function fetchCloudWorkspaceSnapshot(rawUid: string): Promise<{
     }
   } catch (error) {
     if (!hasActiveVerifiedSession(rawUid)) {
-      return { shopPatch, shopClientUpdatedAt, orders, catalogOverrides, supplies };
+      return { shopPatch, shopClientUpdatedAt, orders, catalogOverrides, supplies, expenses };
     }
     handleFirestoreError(error, OperationType.LIST, suppliesPath);
+  }
+
+  if (!hasActiveVerifiedSession(rawUid)) {
+    return { shopPatch, shopClientUpdatedAt, orders, catalogOverrides, supplies, expenses };
+  }
+
+  try {
+    const q = query(
+      collection(db, target.rootCol, target.rootId, 'expenses'),
+      where(filterField, '==', target.rootId),
+      limit(200)
+    );
+    const snap = await getDocs(q);
+    for (const d of snap.docs) {
+      expenses.push(
+        hydrateExpenseFromFirestore(
+          d.data(),
+          `${target.rootCol}/${target.rootId}/expenses/${d.id}`
+        )
+      );
+    }
+  } catch (error) {
+    if (!hasActiveVerifiedSession(rawUid)) {
+      return { shopPatch, shopClientUpdatedAt, orders, catalogOverrides, supplies, expenses };
+    }
+    handleFirestoreError(error, OperationType.LIST, expensesPath);
   }
 
   // One-time non-destructive migration from user's legacy /users/{uid} workspace into /studios/press-pixel-cebu
@@ -1070,7 +1211,7 @@ export async function fetchCloudWorkspaceSnapshot(rawUid: string): Promise<{
     }
   }
 
-  return { shopPatch, shopClientUpdatedAt, orders, catalogOverrides, supplies };
+  return { shopPatch, shopClientUpdatedAt, orders, catalogOverrides, supplies, expenses };
 }
 
 export function subscribeCloudOrders(
@@ -1261,6 +1402,50 @@ export function subscribeCloudShopProfile(
       }
       try {
         handleFirestoreError(error, OperationType.GET, shopPath);
+      } catch (wrapped) {
+        if (onError) {
+          onError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+        }
+      }
+    }
+  );
+}
+
+export function subscribeCloudExpenses(
+  rawUid: string,
+  onExpenses: (cloudExpenses: ExpenseItem[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  if (!hasActiveVerifiedSession(rawUid)) {
+    return () => {};
+  }
+  const uid = sanitizeFirestoreId(rawUid);
+  const target = getWorkspaceTarget(uid);
+  const filterField = target.isSharedStudio ? 'studioId' : 'ownerId';
+  const expensesPath = `${target.rootCol}/${target.rootId}/expenses`;
+  const liveQuery = query(
+    collection(db, target.rootCol, target.rootId, 'expenses'),
+    where(filterField, '==', target.rootId),
+    limit(200)
+  );
+
+  return onSnapshot(
+    liveQuery,
+    (snapshot) => {
+      const cloudExpenses = snapshot.docs.map((d) =>
+        hydrateExpenseFromFirestore(
+          d.data(),
+          `${target.rootCol}/${target.rootId}/expenses/${d.id}`
+        )
+      );
+      onExpenses(cloudExpenses);
+    },
+    (error) => {
+      if (!hasActiveVerifiedSession(rawUid)) {
+        return;
+      }
+      try {
+        handleFirestoreError(error, OperationType.LIST, expensesPath);
       } catch (wrapped) {
         if (onError) {
           onError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));

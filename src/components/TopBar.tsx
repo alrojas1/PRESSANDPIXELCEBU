@@ -43,6 +43,7 @@ export const TopBar: React.FC<TopBarProps> = ({
       label: lowSuppliesCount > 0 ? `Supplies & Ink (${lowSuppliesCount})` : 'Supplies & Ink',
     },
     { id: 'master', label: 'Master Pricing' },
+    { id: 'budget', label: 'Budget' },
     { id: 'settings', label: 'Shop Settings' },
   ];
 
@@ -66,7 +67,7 @@ export const TopBar: React.FC<TopBarProps> = ({
 
         <nav
           aria-label="Primary workspace navigation"
-          className="hidden md:flex items-center gap-1.5 text-sm font-medium text-slate-600 overflow-x-auto"
+          className="hidden md:flex items-center gap-1 text-xs xl:text-sm font-medium text-slate-600 overflow-x-auto"
         >
           {navItems.map((item) => {
             const isActive = activeTab === item.id;
@@ -76,7 +77,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                 type="button"
                 aria-current={isActive ? 'page' : undefined}
                 onClick={() => onSelectTab(item.id)}
-                className={`relative rounded-md px-2.5 py-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${
+                className={`relative rounded-md px-2 py-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${
                   isActive
                     ? 'bg-blue-50/80 text-blue-800 font-semibold'
                     : 'text-slate-600 hover:bg-slate-100/70 hover:text-slate-900'

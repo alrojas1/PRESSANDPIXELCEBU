@@ -3,6 +3,7 @@ import {
   ActiveTab,
   CatalogItem,
   CustomerDetails,
+  ExpenseItem,
   OrderStatus,
   PricingSettings,
   SavedOrder,
@@ -17,11 +18,13 @@ export const STORAGE_KEYS = {
   SEEDED: 'ppc_sub_orders_seeded_v2',
   SUPPLIES: 'ppc_sub_supplies_v2',
   SUPPLIES_SEEDED: 'ppc_sub_supplies_seeded_v2',
+  EXPENSES: 'ppc_sub_expenses_v2',
   SESSION: 'ppc_sub_session_v2',
   UI_DRAFTS: 'ppc_sub_ui_drafts_v2',
   META: 'ppc_sub_meta_v2',
   DELETED_ORDERS: 'ppc_sub_deleted_orders_v2',
   DELETED_SUPPLIES: 'ppc_sub_deleted_supplies_v2',
+  DELETED_EXPENSES: 'ppc_sub_deleted_expenses_v2',
 } as const;
 
 const LEGACY_STORAGE_KEYS = [
@@ -53,6 +56,7 @@ export interface WorkspaceBackupPayload {
   catalog: CatalogItem[];
   orders: SavedOrder[];
   supplies?: SupplyItem[];
+  expenses?: ExpenseItem[];
   session: ActiveSessionState;
 }
 
@@ -158,6 +162,27 @@ export function clearPendingDeletedSupplyId(supplyId: string): string[] {
   if (!existing.includes(supplyId)) return existing;
   const next = existing.filter((id) => id !== supplyId);
   writeStorageJson(STORAGE_KEYS.DELETED_SUPPLIES, next, true);
+  return next;
+}
+
+export function getPendingDeletedExpenseIds(): string[] {
+  const raw = readStorageJson<string[]>(STORAGE_KEYS.DELETED_EXPENSES);
+  return Array.isArray(raw) ? raw.filter((id) => typeof id === 'string' && id.length > 0) : [];
+}
+
+export function queuePendingDeletedExpenseId(expenseId: string): string[] {
+  const existing = getPendingDeletedExpenseIds();
+  if (existing.includes(expenseId)) return existing;
+  const next = [...existing, expenseId].slice(-200);
+  writeStorageJson(STORAGE_KEYS.DELETED_EXPENSES, next, true);
+  return next;
+}
+
+export function clearPendingDeletedExpenseId(expenseId: string): string[] {
+  const existing = getPendingDeletedExpenseIds();
+  if (!existing.includes(expenseId)) return existing;
+  const next = existing.filter((id) => id !== expenseId);
+  writeStorageJson(STORAGE_KEYS.DELETED_EXPENSES, next, true);
   return next;
 }
 

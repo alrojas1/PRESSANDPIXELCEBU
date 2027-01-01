@@ -87,6 +87,18 @@ const SECTION_TO_CATEGORY: Record<MasterSectionId, ProductCategory> = {
   glass_plaques: 'Awards & Decor',
 };
 
+function categoryToSection(
+  category: ProductCategory,
+  current?: MasterSectionId
+): MasterSectionId {
+  if (category === 'Mugs') return 'mugs_drinkware';
+  if (category === 'Apparel') return 'apparel_caps';
+  if (category === 'Awards & Decor') {
+    return current === 'glass_plaques' ? 'glass_plaques' : 'cardboard_ceramics_metal';
+  }
+  return 'accessories_textiles';
+}
+
 function exportMasterPricingToCSV(items: CatalogItem[]) {
   const headers = [
     'Section',
@@ -314,12 +326,22 @@ export const MasterPricingView: React.FC<MasterPricingViewProps> = ({
     if (!editUnlocked) {
       return <span className={`font-mono text-xs tabular-nums ${extraClass}`}>{formatPHP(safeVal)}</span>;
     }
+    const clearsManualPrice =
+      field === 'directRetail' ||
+      field === 'resellerBuy1_9' ||
+      field === 'resellerBuy10_50' ||
+      field === 'resellerBuy51Plus';
     return (
       <NumericCostInput
         value={safeVal}
         allowZero={false}
         ariaLabel={`${item.name} ${field}`}
-        onCommit={(parsed) => onUpdateCatalogItem(item.id, { [field]: parsed })}
+        onCommit={(parsed) =>
+          onUpdateCatalogItem(item.id, {
+            [field]: parsed,
+            ...(clearsManualPrice ? { manualPrice: null } : {}),
+          })
+        }
         className="w-20 rounded border border-slate-300 bg-white px-1.5 py-1 text-right font-mono text-xs font-semibold text-slate-900 tabular-nums focus:border-blue-600 focus:outline-none"
       />
     );
@@ -886,11 +908,13 @@ export const MasterPricingView: React.FC<MasterPricingViewProps> = ({
                                     <select
                                       aria-label={`${item.name} tab category`}
                                       value={item.category}
-                                      onChange={(e) =>
+                                      onChange={(e) => {
+                                        const nextCat = e.target.value as ProductCategory;
                                         onUpdateCatalogItem(item.id, {
-                                          category: e.target.value as ProductCategory,
-                                        })
-                                      }
+                                          category: nextCat,
+                                          masterSection: categoryToSection(nextCat, item.masterSection),
+                                        });
+                                      }}
                                       className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] text-slate-600 focus:border-blue-600 focus:outline-none"
                                     >
                                       {PRODUCT_CATEGORIES.map((cat) => (
